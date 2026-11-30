@@ -1172,20 +1172,27 @@ document.querySelectorAll('#metric-select button').forEach((btn) => btn.addEvent
 $('#graph-exercise').addEventListener('change', renderGraph);
 
 function renderGraph() {
-  const points = exerciseHistory(state.workouts, $('#graph-exercise').value).map((h) => ({ date: h.date, value: round1(h[metric]) }));
+  const history = exerciseHistory(state.workouts, $('#graph-exercise').value);
+  const points = history.map((h) => ({ date: h.date, value: round1(h[metric]) }));
   const container = $('#graph');
   if (!points.length) {
     container.replaceChildren(illustration('line', 'この種目の記録はまだありません', '記録が増えると、伸びがグラフでわかります'));
     return;
   }
-  const first = points[0].value, last = points.at(-1).value;
-  const diff = round1(last - first);
+  // 見出しはベスト（同じ値なら新しい日）。重い日と軽い日を交互にやる人でも、最後の日が軽いだけで「下がった」と見えないようにする
+  const bestIdx = points.reduce((b, p, i) => (p.value >= points[b].value ? i : b), 0);
+  const best = points[bestIdx], first = points[0], last = points.at(-1);
+  const diff = round1(best.value - first.value);
+  // 最大重量のときは、その重さで何回できたかも出す
+  const md = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
+  const bestReps = metric === 'max' ? Math.max(...history[bestIdx].sets.filter((s) => s.weight === best.value).map((s) => s.reps)) : null;
   container.replaceChildren(
-    el('div', { class: 't-label hint' }, `${METRIC_LABEL[metric]}（最新）`),
+    el('div', { class: 't-label hint' }, `${METRIC_LABEL[metric]}のベスト（${md(best.date)}）`),
     el('div', { class: 'graph-head' },
-      el('p', { class: 'big' }, `${last}`, el('small', {}, ' kg')),
+      el('p', { class: 'big' }, `${best.value}`, el('small', {}, ' kg'), bestReps ? el('small', {}, ` × ${bestReps}回`) : null),
       points.length > 1 ? el('span', { class: `delta${diff < 0 ? ' neg' : ''}` }, `最初から ${diff >= 0 ? '+' : ''}${diff}kg`) : null,
     ),
+    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${md(last.date)}）：${last.value}kg`) : null,
     lineChart(points, 'kg'),
   );
 }
