@@ -39,7 +39,7 @@
 
 ## 今の状態
 
-- 公開中：https://okhackjarvis.github.io/desktop-tutorial/ （`muscle-training-app` ブランチ。PR #1 は開いたまま、マージしていない）
+- 公開中：https://okhackjarvis.github.io/shori/ （`muscle-training-app` ブランチ。PR #1 は開いたまま、マージしていない）
 - ログイン機能は**コードは完成、まだ動いていない**。`js/config.js` が空なので、今はログイン画面を出さず、端末の中だけに保存する動き（以前と同じ）
 - テストは Playwright で実施済み（偽の Supabase を使ったログイン・同期の流れ、本物のライブラリの読み込み、既存機能の回帰）
 
@@ -48,7 +48,7 @@
 1. **Supabase の準備（オーナーの作業）**：`docs/SUPABASE_SETUP.md` の手順どおり
    - プロジェクトを作る（Region は Tokyo）
    - `supabase/schema.sql` を SQL Editor で実行
-   - Site URL と Redirect URLs（`https://okhackjarvis.github.io/desktop-tutorial/**`）
+   - Site URL と Redirect URLs（`https://okhackjarvis.github.io/shori/**`）
    - 安全のための設定（Confirm email、パスワード10文字・英字と数字、Secure email change）
    - GitHub と Supabase の2段階認証
 2. **Project URL と anon public キーを `js/config.js` に書く**（service_role / secret キーは絶対に使わない）→ `sw.js` の CACHE を上げて push → 公開ページで実際に登録・ログイン・同期を確かめる

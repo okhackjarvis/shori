@@ -20,8 +20,8 @@ WILL のログインとクラウド同期には [Supabase](https://supabase.com)
 ## 3. ログイン後に戻ってくる URL を設定する
 
 1. 左のメニューの「Authentication」→「URL Configuration」
-2. Site URL：`https://okhackjarvis.github.io/desktop-tutorial/`
-3. Redirect URLs に `https://okhackjarvis.github.io/desktop-tutorial/**` を追加して保存（これ以外のアドレスには戻らないようにする）
+2. Site URL：`https://okhackjarvis.github.io/shori/`
+3. Redirect URLs に `https://okhackjarvis.github.io/shori/**` を追加して保存（これ以外のアドレスには戻らないようにする）
 
 （確認メールやパスワード再設定メールのリンクを開くと、このアドレスに戻ってきます）
 
