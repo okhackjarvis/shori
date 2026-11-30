@@ -25,7 +25,7 @@
 ## プロジェクト
 
 - アプリ名：**WILL**（科学で鍛える筋トレ記録）。ビルド不要の HTML / CSS / JavaScript の PWA
-- 公開先：https://okhackjarvis.github.io/desktop-tutorial/ （`muscle-training-app` ブランチを GitHub Pages で公開）
+- 公開先：https://okhackjarvis.github.io/shori/ （`muscle-training-app` ブランチを GitHub Pages で公開）
 - 作業ブランチ：`muscle-training-app`（PR #1）。push すると数分で公開ページに反映される
 - 更新したら `sw.js` の `CACHE` の名前（`will-v13` など）を上げる
 - ログインとクラウド同期は Supabase（`js/config.js`、`supabase/schema.sql`、`docs/SUPABASE_SETUP.md`）
