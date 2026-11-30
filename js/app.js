@@ -410,19 +410,34 @@ $('#new-ex-cancel').addEventListener('click', () => {
   combo.input.value = $('#exercise-select').value;
 });
 
-// 進捗グラフ用の一覧（部位ごと）と、記録の種目の初期値
+// 進捗グラフ用の一覧と、記録の種目の初期値
+// グラフの一覧：今のメニューの種目を先頭に（メニューの順番のまま）、その後に記録がある種目を部位ごとに並べる。記録も予定もない種目は出さない
 function renderExerciseOptions() {
   const names = state.exercises.map((e) => e.name);
   const select = $('#graph-exercise');
   const current = select.value;
+  const menuNames = [...new Set(customDays(state).flatMap((d) => d.items.map((it) => it.exercise)))];
+  const recorded = new Set(Object.values(state.workouts).flatMap(workSets).map((s) => s.exercise));
   const groups = new Map();
+  if (menuNames.length) groups.set('今のメニュー', menuNames.map((n) => el('option', { value: n }, n)));
   for (const ex of state.exercises) {
+    if (menuNames.includes(ex.name) || !recorded.has(ex.name)) continue;
     const label = MUSCLES[primaryOf(ex)] || 'その他';
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(el('option', { value: ex.name }, ex.name));
   }
+  const listed = [...groups.values()].flat().map((o) => o.value);
+  // まだ何も記録していない人には、これまでどおり全種目を出す
+  if (!listed.length) {
+    for (const ex of state.exercises) {
+      const label = MUSCLES[primaryOf(ex)] || 'その他';
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(el('option', { value: ex.name }, ex.name));
+      listed.push(ex.name);
+    }
+  }
   select.replaceChildren(...[...groups].map(([label, opts]) => el('optgroup', { label }, ...opts)));
-  if (names.includes(current)) select.value = current;
+  if (listed.includes(current)) select.value = current;
   if (!names.includes($('#exercise-select').value)) {
     const first = nextMenuExercise() || names[0];
     $('#exercise-select').value = first;
