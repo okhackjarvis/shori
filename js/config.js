@@ -2,5 +2,5 @@
 // Supabase のプロジェクトを作ったら、Project URL と anon public キーをここに入れる（手順：docs/SUPABASE_SETUP.md）。
 // anon キーは公開して大丈夫なキー。データは supabase/schema.sql の行レベルセキュリティで本人以外読めない。
 // 空のままなら、ログインなしで、これまでどおり端末の中だけで動く。
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+export const SUPABASE_URL = 'https://fbdwoquprjgrmivofksd.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_d2-CRoDFcOboT2QKadb_WQ_dVHu6VSq';

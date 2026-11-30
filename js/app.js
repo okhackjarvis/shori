@@ -8,6 +8,7 @@ import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
 import { tipsFor } from './tips.js';
 import * as cloud from './cloud.js';
+import { qrSvg } from './qr.js';
 
 const STORAGE_KEY = 'kintore-v1';
 
@@ -1680,7 +1681,6 @@ function chooseData(remote) {
   });
 }
 
-let recovering = false; // パスワード再設定のメールから開いたとき
 let signingIn = null;
 // ログインの通知とフォームの両方から呼ばれても、同期は1回だけにする
 function onSignedIn(u) {
@@ -1692,7 +1692,7 @@ function onSignedIn(u) {
 async function syncAfterSignIn(u) {
   user = u;
   setSkip(false);
-  if (!recovering) $('#login').classList.add('hidden');
+  $('#login').classList.add('hidden');
   syncStatus = '同期しています…';
   renderAccount();
   try {
@@ -1720,7 +1720,7 @@ async function syncAfterSignIn(u) {
   }
   renderAccount();
   refreshAll();
-  if (!state.profile.onboarded && !recovering) setupOnboarding();
+  if (!state.profile.onboarded) setupOnboarding();
 }
 
 // 別の端末で更新されていたら取り込む（アプリに戻ってきたとき）
@@ -1735,31 +1735,46 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', () => { if (user && (state.sync.updatedAt || 0) > (state.sync.syncedAt || 0)) pushNow(); });
 
 // ログイン画面
-let loginMode = 'login'; // login / signup / forgot
-function setLoginMode(mode) {
-  loginMode = mode;
-  const titles = { login: 'ログイン', signup: '新規登録', forgot: 'パスワードの再設定' };
-  $('#login-title').textContent = titles[mode];
-  $('#login-submit').textContent = { login: 'ログイン', signup: '登録する', forgot: '再設定のメールを送る' }[mode];
-  $('#login-pass-wrap').classList.toggle('hidden', mode === 'forgot');
-  $('#login-pass').required = mode !== 'forgot';
-  $('#login-pass').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
-  $('#login-mode').textContent = mode === 'login' ? 'はじめての方（新規登録）' : 'ログインに戻る';
-  $('#login-forgot').classList.toggle('hidden', mode !== 'login');
+function showLogin() {
   $('#login-msg').textContent = '';
-  $('#login-sub').textContent = {
-    login: 'ログインすると記録がクラウドに保存され、スマホと PC で同じ記録を使えます。',
-    signup: 'パスワードは10文字以上で、英字と数字を両方入れてください。ほかのサービスと同じパスワードは使わないでください。',
-    forgot: '登録したメールアドレスに、パスワードを決め直すためのメールを送ります。',
-  }[mode];
-}
-function showLogin(mode = 'login') {
-  setLoginMode(mode);
+  $('#login-start').classList.remove('hidden');
+  $('#code-form').classList.add('hidden');
   $('#onboarding').classList.add('hidden');
   $('#login').classList.remove('hidden');
 }
-$('#login-mode').addEventListener('click', () => setLoginMode(loginMode === 'login' ? 'signup' : 'login'));
-$('#login-forgot').addEventListener('click', () => setLoginMode('forgot'));
+function showCodeForm(prefill = '') {
+  $('#code-msg').textContent = '';
+  $('#code-input').value = prefill;
+  $('#login-start').classList.add('hidden');
+  $('#code-form').classList.remove('hidden');
+  $('#login').classList.remove('hidden');
+  if (!prefill) $('#code-input').focus();
+}
+
+const AUTH_ERRORS = [
+  [/invalid login credentials|bad code/i, '引き継ぎコードが違います。もう一度確かめてください。'],
+  [/rate limit|too many/i, '回数が多すぎます。少し時間をおいてから試してください。'],
+  [/signups? not allowed|disabled/i, '今は新しく始められません。時間をおいて試してください。'],
+];
+const authMessage = (error) => AUTH_ERRORS.find(([re]) => re.test(error?.message || ''))?.[1] || '通信できませんでした。電波のよい場所で、もう一度試してください。';
+
+$('#login-new').addEventListener('click', async () => {
+  const btn = $('#login-new');
+  btn.disabled = true;
+  $('#login-msg').textContent = '';
+  try {
+    const { user: u, error } = await cloud.createAccount();
+    if (error) { $('#login-msg').textContent = authMessage(error); return; }
+    await onSignedIn(u);
+    showTransfer(true);
+  } catch (err) {
+    $('#login-msg').textContent = authMessage(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#login-have-code').addEventListener('click', () => showCodeForm());
+$('#code-back').addEventListener('click', showLogin);
 $('#login-skip').addEventListener('click', () => {
   setSkip(true);
   $('#login').classList.add('hidden');
@@ -1767,72 +1782,53 @@ $('#login-skip').addEventListener('click', () => {
   renderAccount();
 });
 
-// パスワードの条件（Supabase 側の設定と同じ）：10文字以上、英字と数字を両方ふくむ
-function passwordProblem(pw) {
-  if (pw.length < 10) return 'パスワードは10文字以上にしてください。';
-  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return 'パスワードには英字と数字を両方入れてください。';
-  return '';
+async function signInWithCode(text, msgEl) {
+  const { user: u, error } = await cloud.signInWithCode(text);
+  if (error) { msgEl.textContent = authMessage(error); return false; }
+  await onSignedIn(u);
+  return true;
 }
 
-const AUTH_ERRORS = [
-  [/should contain|weak|pwned|leaked/i, 'このパスワードは使えません。英字と数字をまぜた、ほかで使っていない10文字以上のパスワードにしてください。'],
-  [/invalid login credentials/i, 'メールアドレスかパスワードが違います。'],
-  [/email not confirmed/i, 'メールアドレスの確認がまだです。届いたメールのリンクを開いてください。'],
-  [/already registered/i, 'このメールアドレスは登録済みです。ログインしてください。'],
-  [/password should be at least/i, 'パスワードは10文字以上にしてください。'],
-  [/rate limit|too many/i, '回数が多すぎます。少し時間をおいてから試してください。'],
-];
-const authMessage = (error) => AUTH_ERRORS.find(([re]) => re.test(error?.message || ''))?.[1] || '通信できませんでした。電波のよい場所で、もう一度試してください。';
-
-$('#login-form').addEventListener('submit', async (e) => {
+$('#code-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = $('#login-email').value.trim();
-  const password = $('#login-pass').value;
-  const msg = $('#login-msg');
-  const btn = $('#login-submit');
+  const btn = $('#code-submit');
   btn.disabled = true;
-  msg.textContent = '';
-  msg.classList.remove('ok');
+  $('#code-msg').textContent = '';
   try {
-    if (loginMode === 'forgot') {
-      const error = await cloud.sendPasswordReset(email);
-      msg.textContent = error ? authMessage(error) : '再設定のメールを送りました。メールのリンクから新しいパスワードを決めてください。';
-      msg.classList.toggle('ok', !error);
-    } else if (loginMode === 'signup') {
-      const weak = passwordProblem(password);
-      if (weak) { msg.textContent = weak; return; }
-      const { user: u, needsConfirm, error } = await cloud.signUp(email, password);
-      if (error) msg.textContent = authMessage(error);
-      else if (needsConfirm) {
-        msg.textContent = `${email} に確認のメールを送りました。メールのリンクを開くと登録が完了します。`;
-        msg.classList.add('ok');
-      }
-      else await onSignedIn(u);
-    } else {
-      const { user: u, error } = await cloud.signIn(email, password);
-      if (error) msg.textContent = authMessage(error);
-      else await onSignedIn(u);
-    }
+    await signInWithCode($('#code-input').value, $('#code-msg'));
   } catch (err) {
-    msg.textContent = authMessage(err);
+    $('#code-msg').textContent = authMessage(err);
   } finally {
     btn.disabled = false;
   }
 });
 
-$('#newpass-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const weak = passwordProblem($('#newpass').value);
-  if (weak) { $('#newpass-msg').textContent = weak; return; }
-  const error = await cloud.updatePassword($('#newpass').value);
-  if (error) { $('#newpass-msg').textContent = authMessage(error); return; }
-  $('#newpass-form').classList.add('hidden');
-  $('#login-form').classList.remove('hidden');
-  $('#login').classList.add('hidden');
-  recovering = false;
-  history.replaceState(null, '', location.pathname);
-  if (!state.profile.onboarded) setupOnboarding();
-  alert('パスワードを変更しました');
+// 引き継ぎコードの表示（QR コードつき）
+function showTransfer(first = false) {
+  const code = cloud.savedCode();
+  if (!code) { alert('この端末には引き継ぎコードが保存されていません。'); return; }
+  $('#transfer-title').textContent = first ? '引き継ぎコードを保存してください' : '引き継ぎコード';
+  $('#transfer-code').textContent = cloud.formatCode(code);
+  $('#transfer-qr').replaceChildren(qrSvg(cloud.transferLink(code)));
+  $('#transfer').classList.remove('hidden');
+}
+$('#transfer-close').addEventListener('click', () => $('#transfer').classList.add('hidden'));
+$('#transfer-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(cloud.formatCode(cloud.savedCode()));
+    $('#transfer-copy').textContent = 'コピーしました';
+    setTimeout(() => { $('#transfer-copy').textContent = 'コードをコピー'; }, 2000);
+  } catch { /* コピーできないときは画面のコードを書き写してもらう */ }
+});
+$('#transfer-renew').addEventListener('click', async () => {
+  if (!confirm('新しい引き継ぎコードを作ります。今のコードは使えなくなります。\nほかの端末でログイン中のままなら、そちらはそのまま使えます。よろしいですか？')) return;
+  try {
+    await cloud.renewCode();
+    showTransfer();
+    alert('新しいコードにしました。保存し直してください。');
+  } catch {
+    alert('作り直せませんでした。通信できる場所で、もう一度試してください。');
+  }
 });
 
 // 設定のアカウント欄
@@ -1846,15 +1842,15 @@ function renderAccount() {
   }
   if (!user) {
     card.replaceChildren(el('h2', {}, 'アカウント'),
-      el('p', { class: 'hint' }, 'ログインすると、記録がクラウドに保存され、スマホと PC で同じ記録を使えます。機種変更しても消えません。'),
-      el('button', { type: 'button', class: 'primary', onclick: () => showLogin('login') }, 'ログイン・新規登録'));
+      el('p', { class: 'hint' }, 'クラウドを使うと、記録がクラウドに保存され、スマホと PC で同じ記録を使えます。機種変更しても消えません。名前やメールアドレスの登録はいりません。'),
+      el('button', { type: 'button', class: 'primary', onclick: showLogin }, 'クラウドを使う'));
     return;
   }
   card.replaceChildren(
     el('h2', {}, 'アカウント'),
-    el('p', { class: 'account-email' }, user.email || ''),
     el('p', { class: 'hint' }, syncStatus || syncedText() || '同期待ち'),
-    el('div', { class: 'row' },
+    el('button', { type: 'button', class: 'primary', onclick: () => showTransfer() }, '引き継ぎコード（別の端末で使う）'),
+    el('div', { class: 'row', style: 'margin-top:8px' },
       el('button', { type: 'button', onclick: () => pushNow() }, '今すぐ同期'),
       el('button', { type: 'button', onclick: logout }, 'ログアウト')),
     el('button', { type: 'button', class: 'small danger ghost', style: 'margin-top:12px', onclick: removeAccount }, 'アカウントを削除'),
@@ -1862,7 +1858,7 @@ function renderAccount() {
 }
 
 async function logout() {
-  if (!confirm('ログアウトしますか？\nこの端末の記録は消え、次にログインしたときにクラウドから読み込みます。')) return;
+  if (!confirm('ログアウトしますか？\nこの端末の記録は消えます。続きを使うには引き継ぎコードが必要です。コードを保存してあるか確かめてから進めてください。')) return;
   if ((state.sync.updatedAt || 0) > (state.sync.syncedAt || 0)) await pushNow();
   await cloud.signOut();
   user = null;
@@ -1870,7 +1866,7 @@ async function logout() {
   state = normalize({});
   writeLocal();
   refreshAll();
-  showLogin('login');
+  showLogin();
 }
 
 async function removeAccount() {
@@ -1881,26 +1877,41 @@ async function removeAccount() {
     state = normalize({});
     writeLocal();
     refreshAll();
-    showLogin('login');
+    showLogin();
     alert('アカウントを削除しました');
   } catch {
     alert('削除できませんでした。通信できる場所で、もう一度試してください。');
   }
 }
 
+// QR コードで開かれたとき：アドレスの # の後ろにある引き継ぎコードを読み、すぐにアドレスから消す
+function codeFromLink() {
+  const m = location.hash.match(/^#t=([0-9A-Za-z-]+)$/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return cloud.normalizeCode(m[1]);
+}
+
 async function initAuth() {
+  const linkCode = codeFromLink();
   if (!cloud.cloudConfigured()) {
     renderAccount();
     if (!state.profile.onboarded) setupOnboarding();
     return;
   }
-  if (location.hash.includes('type=recovery') || new URLSearchParams(location.search).has('reset')) recovering = true;
   try {
-    await cloud.onAuthChange((event, u) => {
-      // この通知の中で Supabase を直接呼ぶと止まることがあるので、少しずらす
-      setTimeout(() => handleAuthEvent(event, u), 0);
-    });
     const u = await cloud.currentUser();
+    if (linkCode && (!u || cloud.savedCode() !== linkCode)) {
+      // 別のアカウントでログイン中なら、確かめてから切り替える
+      if (u && !confirm('引き継ぎコードのアカウントに切り替えますか？\n今のアカウントからはログアウトします（記録はクラウドに残ります）。')) {
+        await onSignedIn(u);
+        return;
+      }
+      if (u) { if ((state.sync.updatedAt || 0) > (state.sync.syncedAt || 0)) { user = u; await pushNow(); } await cloud.signOut(); user = null; }
+      showCodeForm(cloud.formatCode(linkCode));
+      if (await signInWithCode(linkCode, $('#code-msg'))) return;
+      return; // 失敗したときは入力画面のまま（理由を表示）
+    }
     if (u) { await onSignedIn(u); return; }
   } catch { /* オフラインなどで読み込めないときは、端末の中だけで使う */
     renderAccount();
@@ -1908,20 +1919,8 @@ async function initAuth() {
     return;
   }
   renderAccount();
-  if (!skipLogin()) showLogin('login');
+  if (!skipLogin()) showLogin();
   else if (!state.profile.onboarded) setupOnboarding();
-}
-
-function handleAuthEvent(event, u) {
-  if (event === 'PASSWORD_RECOVERY') {
-    recovering = true;
-    $('#onboarding').classList.add('hidden');
-    $('#login').classList.remove('hidden');
-    $('#login-form').classList.add('hidden');
-    $('#newpass-form').classList.remove('hidden');
-  } else if (event === 'SIGNED_IN' && u && !user) {
-    onSignedIn(u); // メールのリンクから戻ってきたとき
-  }
 }
 
 // ---------- 起動 ----------
