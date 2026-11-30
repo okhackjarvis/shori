@@ -17,33 +17,27 @@ WILL のログインとクラウド同期には [Supabase](https://supabase.com)
 2. このリポジトリの `supabase/schema.sql` の中身を全部貼り付けて「Run」
 3. 「Success. No rows returned」と出れば OK
 
-## 3. ログイン後に戻ってくる URL を設定する
+## 3. ログインの設定
 
-1. 左のメニューの「Authentication」→「URL Configuration」
-2. Site URL：`https://okhackjarvis.github.io/shori/`
-3. Redirect URLs に `https://okhackjarvis.github.io/shori/**` を追加して保存（これ以外のアドレスには戻らないようにする）
-
-（確認メールやパスワード再設定メールのリンクを開くと、このアドレスに戻ってきます）
-
-## 4. 安全のための設定
+アカウントは「引き継ぎコード」方式です。名前やメールアドレスはあずからず、アプリが内部用のアドレス（`t〇〇〇@users.will-kintore.app`、メールは送らない）と、ランダムな16文字の合言葉を自動で作って登録します。
 
 「Authentication」の中で、次のようにします（名前は画面の更新で少し変わることがあります）。
 
 | 場所 | 設定 |
 |---|---|
-| Sign In / Providers → Email | **Confirm email をオン**（本人のメールアドレスか確認する） |
-| Sign In / Providers → Email | **Minimum password length を 10**、**Password requirements を「Letters and digits」** |
-| Sign In / Providers → Email | **Secure email change をオン**（メールアドレス変更は新旧両方で確認） |
-| Sign In / Providers → Email | Prevent use of leaked passwords（流出したパスワードを禁止）。有料プランのみなので、無料の間はなくてよい |
-| Sign In / Providers | Email 以外（Phone、Anonymous など）は使わないのでオフのまま |
+| Sign In / Providers → Email | **Confirm email をオフ**（内部用アドレスなのでメールは届かない。オンだと始められない） |
+| Sign In / Providers → Email | **Minimum password length を 16**（合言葉は必ず16文字。これより弱いものを受け付けない） |
+| Sign In / Providers → Email | **Password requirements は「No required characters」**（合言葉は数字と英字がランダムに並ぶので、片方がないこともある） |
+| Sign In / Providers | **Allow new users to sign up をオン**。Email 以外（Phone、Anonymous など）はオフのまま |
 | Rate Limits | 初期値のまま（ログインの試行回数を制限している） |
+| URL Configuration | Site URL：`https://okhackjarvis.github.io/shori/`（メールは送らないが、念のため公開先だけにしておく） |
 
 あわせて、**GitHub と Supabase のアカウントの2段階認証（2FA）をオン**にしてください。どちらかのアカウントを乗っ取られると、アプリを書き換えられてしまうためです。
 
 - GitHub：右上のアイコン →「Settings」→「Password and authentication」→「Enable two-factor authentication」
 - Supabase：右上のアイコン →「Account preferences」→「Multi-factor authentication」
 
-## 5. 接続先を `js/config.js` に書く
+## 4. 接続先を `js/config.js` に書く
 
 1. 左下の歯車「Project Settings」→「API」（または「Data API」と「API Keys」）
 2. 次の2つをコピー
@@ -61,15 +55,17 @@ anon キーは公開してよいキーです（アプリの中に入れて使う
 
 ## しくみ（安全のために気をつけていること）
 
+- **個人情報をあずからない**：名前・メールアドレス・電話番号は使わない。クラウドにあるのは記録だけ
+- **引き継ぎコード**：はじめたときに、ID（8文字）と合言葉（16文字）をランダムに作る。2つをつなげた24文字が引き継ぎコード。合言葉は80ビット分のランダムさがあり、総当たりでは当てられない
+- **QR コード**：引き継ぎ用のリンク（`…/shori/#t=コード`）を QR にする。コードは `#` の後ろなのでサーバーには送られず、開いたらすぐにアドレスから消す。QR はアプリの中で作る（外部のサービスにコードを送らない）
+- **コードを作り直せる**：人に見られたかもしれないときは、設定から作り直すと古いコードは使えなくなる
 - **記録は本人だけ**：表に行レベルセキュリティ（RLS）をかけ、ログインした本人の行しか読み書きできない。ログインしていない人は表に触れない
-- **パスワードはアプリでもリポジトリでも保存しない**：Supabase が元に戻せない形（ハッシュ）で保存する
 - **外部のスクリプトを読まない**：ログイン用ライブラリは npm の公式版をそのまま `vendor/` に置いて使う。Content-Security-Policy で、このサイト以外のスクリプトを実行できないようにしている
-- **メールのリンクは PKCE 方式**：ログイン用の情報がアドレスバーや履歴に残らない。そのため、確認メール・再設定メールは登録した端末と同じブラウザで開く（別の端末で開いた場合も登録は完了するので、もとの端末でログインし直す）
 - **ログアウトすると端末の記録を消す**：共用の端末でも、次の人に記録が見えない（クラウドには残る）
 - 1人あたりの保存容量に上限（2MB）をつけている
+- 弱点：コードをなくして、ログイン中の端末もなくすと、記録は取り戻せない（メールがないので本人確認ができない）。そのため、はじめたときにコードの保存をうながしている
 
 ## 補足
 
-- 無料プランでは、確認メールは1時間に数通までしか送れません。人数が増えたら「Authentication」→「Emails」で自前のメール送信（SMTP）を設定します。
 - 無料プランのプロジェクトは、1週間アクセスがないと一時停止します（ダッシュボードから再開できます）。
 - 体の写真はクラウドに送らず、これまでどおり端末の中だけに保存します（ログアウトしても消えないので、共用の端末では写真の画面で削除してください）。
