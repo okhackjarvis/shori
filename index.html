@@ -386,32 +386,42 @@
 
   <!-- ログイン -->
   <div id="login" class="overlay login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
-    <form id="login-form" class="card sheet login-sheet">
+    <div id="login-start" class="card sheet login-sheet">
       <div class="ob-brand"><i data-logo class="logo-mark big"></i></div>
-      <h2 id="login-title">ログイン</h2>
-      <p class="hint" id="login-sub">ログインすると記録がクラウドに保存され、スマホと PC で同じ記録を使えます。</p>
-      <label>メールアドレス
-        <input type="email" id="login-email" autocomplete="email" required>
-      </label>
-      <label id="login-pass-wrap">パスワード
-        <input type="password" id="login-pass" autocomplete="current-password">
-      </label>
+      <h2 id="login-title">はじめましょう</h2>
+      <p class="hint">名前やメールアドレスの登録はいりません。記録はクラウドに保存され、スマホと PC で同じ記録を使えます。</p>
       <p id="login-msg" class="login-msg" role="alert"></p>
-      <button type="submit" class="primary big-btn" id="login-submit">ログイン</button>
-      <div class="login-links">
-        <button type="button" class="ghost small" id="login-mode">はじめての方（新規登録）</button>
-        <button type="button" class="ghost small" id="login-forgot">パスワードを忘れた</button>
-      </div>
-      <button type="button" class="ghost small login-skip" id="login-skip">ログインせずに使う（この端末だけに保存）</button>
-    </form>
-    <form id="newpass-form" class="card sheet login-sheet hidden">
-      <h2>新しいパスワード</h2>
-      <label>新しいパスワード（10文字以上・英字と数字）
-        <input type="password" id="newpass" autocomplete="new-password" minlength="10" required>
+      <button type="button" class="primary big-btn" id="login-new">はじめる</button>
+      <button type="button" class="big-btn" id="login-have-code">引き継ぎコードで続きから</button>
+      <button type="button" class="ghost small login-skip" id="login-skip">クラウドを使わない（この端末だけに保存）</button>
+    </div>
+    <form id="code-form" class="card sheet login-sheet hidden">
+      <h2>引き継ぎコードを入力</h2>
+      <p class="hint">前の端末の「設定 → アカウント → 引き継ぎコード」に出ている24文字です。QR コードをカメラで読み取った場合は、入力しなくても自動で続きから始まります。</p>
+      <label>引き継ぎコード
+        <input type="text" id="code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required>
       </label>
-      <p id="newpass-msg" class="login-msg" role="alert"></p>
-      <button type="submit" class="primary big-btn">パスワードを変更</button>
+      <p id="code-msg" class="login-msg" role="alert"></p>
+      <button type="submit" class="primary big-btn" id="code-submit">続きから始める</button>
+      <button type="button" class="ghost small" id="code-back">戻る</button>
     </form>
+  </div>
+
+  <!-- 引き継ぎコードの表示 -->
+  <div id="transfer" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+    <div class="card sheet transfer-sheet">
+      <h2 id="transfer-title">引き継ぎコード</h2>
+      <p class="hint" id="transfer-lead">別の端末で続きを使うときや、機種変更のときに使います。<strong>このコードがあれば誰でもあなたの記録を見られます。</strong>人に見せないでください。</p>
+      <div id="transfer-qr" class="transfer-qr" aria-label="引き継ぎ用の QR コード"></div>
+      <p class="hint center">別の端末のカメラで読み取ると、そのまま続きから使えます</p>
+      <p id="transfer-code" class="transfer-code"></p>
+      <div class="row">
+        <button type="button" id="transfer-copy">コードをコピー</button>
+        <button type="button" class="primary" id="transfer-close">閉じる</button>
+      </div>
+      <p class="hint">端末をなくしたり壊れたりすると、このコードがないと記録を取り戻せません。<strong>スクリーンショットや紙に書いて保存</strong>しておいてください。</p>
+      <button type="button" class="small ghost" id="transfer-renew">コードを作り直す（今のコードは使えなくなる）</button>
+    </div>
   </div>
 
   <!-- ログイン時に、端末とクラウドのどちらの記録を使うか -->
