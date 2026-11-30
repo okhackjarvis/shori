@@ -1173,12 +1173,14 @@ $('#graph-exercise').addEventListener('change', renderGraph);
 
 function renderGraph() {
   const history = exerciseHistory(state.workouts, $('#graph-exercise').value);
-  const points = history.map((h) => ({ date: h.date, value: round1(h[metric]) }));
   const container = $('#graph');
-  if (!points.length) {
+  if (!history.length) {
     container.replaceChildren(illustration('line', 'この種目の記録はまだありません', '記録が増えると、伸びがグラフでわかります'));
     return;
   }
+  // 自重だけの種目（チンニングなど）は、重さが0kgのままなので回数で伸びを見る
+  if (history.every((h) => h.max === 0)) { renderBodyweightGraph(history, container); return; }
+  const points = history.map((h) => ({ date: h.date, value: round1(h[metric]) }));
   // 見出しはベスト（同じ値なら新しい日）。重い日と軽い日を交互にやる人でも、最後の日が軽いだけで「下がった」と見えないようにする
   const bestIdx = points.reduce((b, p, i) => (p.value >= points[b].value ? i : b), 0);
   const best = points[bestIdx], first = points[0], last = points.at(-1);
@@ -1194,6 +1196,25 @@ function renderGraph() {
     ),
     bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${md(last.date)}）：${last.value}kg`) : null,
     lineChart(points, 'kg'),
+  );
+}
+
+const shortDate = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
+
+// 自重の種目：その日のいちばん多い回数をグラフにし、見出しは「自重 × ベストの回数」
+function renderBodyweightGraph(history, container) {
+  const points = history.map((h) => ({ date: h.date, value: Math.max(...h.sets.map((s) => s.reps)) }));
+  const bestIdx = points.reduce((b, p, i) => (p.value >= points[b].value ? i : b), 0);
+  const best = points[bestIdx], first = points[0], last = points.at(-1);
+  const diff = best.value - first.value;
+  container.replaceChildren(
+    el('div', { class: 't-label hint' }, `自重の回数のベスト（${shortDate(best.date)}）`),
+    el('div', { class: 'graph-head' },
+      el('p', { class: 'big' }, el('small', {}, '自重 × '), `${best.value}`, el('small', {}, '回')),
+      points.length > 1 ? el('span', { class: `delta${diff < 0 ? ' neg' : ''}` }, `最初から ${diff >= 0 ? '+' : ''}${diff}回`) : null,
+    ),
+    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${shortDate(last.date)}）：自重 × ${last.value}回`) : null,
+    lineChart(points, '回'),
   );
 }
 
