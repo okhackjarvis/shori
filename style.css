@@ -360,6 +360,7 @@ button.ghost { background: transparent; border-color: transparent; }
 .chart text { fill: var(--muted); font-size: 11px; }
 .graph-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .graph-head .big { margin: 0; }
+.graph-latest { margin: 0 0 6px; }
 .delta { font-size: 14px; font-weight: 700; color: var(--accent); }
 .delta.neg { color: var(--muted); }
 
