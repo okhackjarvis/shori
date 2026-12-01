@@ -487,6 +487,7 @@ function renderMenu() {
           },
         }, ...m.days.map((name, i) => el('option', { value: i, selected: i === m.index }, name)))
         : el('span', { class: 'badge' }, m.title)),
+    el('button', { type: 'button', class: 'primary focus-btn', onclick: openFocus }, 'トレーニング中の画面'),
     el('ul', { class: 'menu-list' }, ...m.items.map((it) => {
       const done = doneSets(date, it.exercise);
       const complete = done >= it.sets;
@@ -626,6 +627,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
     $('#tips').open = state.profile.experience === 'beginner' && done === 0;
   }
   $('#ex-note').value = state.exNotes[name] || '';
+  renderFocus();
 }
 
 $('#warmup-done').addEventListener('click', () => {
@@ -895,6 +897,7 @@ function renderTimer() {
   document.title = T.running ? `${fmtSec(T.remaining)} WILL` : 'WILL | 科学で鍛える筋トレ記録';
   box.classList.remove('hidden');
   updateSoundState();
+  renderFocusTimer();
 }
 
 function timerLoop() {
@@ -961,7 +964,111 @@ function stopTimer() {
   $('#timer').classList.add('hidden');
   $('#sound-off').classList.add('hidden');
   document.title = 'WILL | 科学で鍛える筋トレ記録';
+  renderFocusTimer();
 }
+
+// ---------- トレーニング中の画面 ----------
+// 今の種目・今のセットだけを大きく出す。入力と記録は、ふだんの記録フォームをそのまま使う
+const FOCUS_KEY = 'will-focus';
+const focusOpen = () => !$('#focus').classList.contains('hidden');
+
+function openFocus() {
+  $('#focus').classList.remove('hidden');
+  document.body.classList.add('focus-open');
+  try { localStorage.setItem(FOCUS_KEY, '1'); } catch { /* 無視 */ }
+  renderFocus();
+  renderFocusTimer();
+}
+function closeFocus() {
+  $('#focus').classList.add('hidden');
+  document.body.classList.remove('focus-open');
+  try { localStorage.removeItem(FOCUS_KEY); } catch { /* 無視 */ }
+}
+
+function renderFocus() {
+  if (!focusOpen()) return;
+  const name = $('#exercise-select').value;
+  const date = dateInput.value || today();
+  const ex = currentExercise();
+  const menu = currentMenu();
+  const planned = plannedSetsFor(name);
+  const plan = setPlan(state, name, date, planned, plannedRepsFor(name), menu?.split === 'custom' ? menu.index : null);
+  const done = doneSets(date, name);
+  // ふだんの画面と同じく、今日のセットの結果で残りのセットを見直す
+  const adj = adjustPlan(state, plan, workSets(state.workouts[date]).filter((x) => x.exercise === name), plannedRepsFor(name));
+  if (adj) plan.sets = adj.sets;
+  const total = plan?.sets.length || planned || 0;
+
+  $('#fc-day').textContent = menu ? `今日：${menu.title}` : '';
+  $('#fc-name').textContent = name || '種目を選んでください';
+  $('#fc-setno').textContent = total ? `${Math.min(done + 1, total)}/${total}セット` : `${done + 1}セット目`;
+
+  $('#fc-sides').classList.toggle('hidden', !ex.sides);
+  document.querySelectorAll('#fc-sides button').forEach((b) => b.classList.toggle('on', b.dataset.side === side));
+
+  // 前回の同じセットと今日の目標
+  const i = Math.min(done, (plan?.sets.length || 1) - 1);
+  const last = plan?.last?.[i];
+  const goal = plan?.sets?.[i];
+  $('#fc-info').replaceChildren(
+    ...(last ? ['前回 ', el('b', {}, `${weightText(last.weight)}×${last.reps}回`)] : ['前回なし']),
+    ...(goal ? ['　目標 ', el('b', {}, adj ? `${weightText(goal.weight)}×${goal.reps}回` : `${goal.reps}回`)] : []),
+    ...(adj && done < plan.sets.length ? [el('br'), '前のセットに合わせて調整しました'] : []),
+  );
+
+  // アップ（ふだんの画面に出ているときだけ）
+  const warm = !$('#warmup').classList.contains('hidden');
+  $('#fc-warmup').classList.toggle('hidden', !warm);
+  if (warm) $('#fc-warmup').textContent = `アップ ${$('#warmup-text').textContent} → 終わったら押す`;
+
+  if (document.activeElement !== $('#fc-weight')) $('#fc-weight').value = $('#weight').value;
+  if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
+  $('#fc-log').textContent = ex.sides ? `${side}を記録して休憩` : '記録して休憩';
+
+  $('#fc-list').replaceChildren(...(menu?.items || []).map((it) => {
+    const d = doneSets(date, it.exercise);
+    const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
+    return el('li', { class: cls },
+      el('button', { type: 'button', onclick: () => setExercise(it.exercise) },
+        el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise),
+        el('span', { class: 'fc-count' }, `${d}/${it.sets}`)));
+  }));
+}
+
+function renderFocusTimer() {
+  const b = $('#fc-timer');
+  const shown = !$('#timer').classList.contains('hidden');
+  b.classList.toggle('hidden', !shown);
+  if (!shown) return;
+  const finished = !T.running && T.remaining <= 0;
+  b.classList.toggle('finished', finished);
+  b.replaceChildren(finished
+    ? el('span', { class: 'fc-t-time' }, '休憩終了　次のセットへ')
+    : el('span', { class: 'fc-t-time' }, `${T.running ? '休憩' : '一時停止'} ${fmtSec(T.remaining)}`),
+  el('span', { class: 'fc-t-label' }, finished ? 'タップで閉じる' : T.running ? T.label : 'タップで再開'));
+}
+
+document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click', () => {
+  // ふだんの −／＋ボタンと同じ動き（重量は 20kg 未満なら 1kg 刻み）
+  document.querySelector(`.step[data-target="${b.dataset.target}"][data-delta="${b.dataset.delta}"]`)?.click();
+  renderFocus();
+}));
+document.querySelectorAll('#fc-sides button').forEach((b) => b.addEventListener('click', () => { setSide(b.dataset.side); renderFocus(); }));
+$('#fc-warmup').addEventListener('click', () => $('#warmup-done').click());
+// 数字を直接打ったときは、ふだんの入力欄にもそのまま入れる
+['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; }));
+$('#fc-log').addEventListener('click', () => {
+  // 空欄のまま押したときは、この画面の入力欄に戻す（ふだんの画面の注意は見えないため）
+  const empty = ['weight', 'reps'].find((k) => $(`#${k}`).value === '');
+  if (empty) { $(`#fc-${empty}`).focus(); return; }
+  $('#add-set-form').requestSubmit();
+});
+$('#fc-timer').addEventListener('click', () => {
+  if (T.running) pauseTimer();
+  else if (T.remaining > 0) startTimer();
+  else stopTimer();
+});
+$('#fc-close').addEventListener('click', closeFocus);
 
 $('#timer-toggle').addEventListener('click', () => (T.running ? pauseTimer() : startTimer()));
 $('#timer-plus').addEventListener('click', () => adjustTimer(15));
@@ -1984,6 +2091,7 @@ function refreshAll() {
 hydrateIcons();
 refreshAll();
 initAuth();
+try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無視 */ }
 
 // オフラインで使えるようにし、データが消されにくいようにする
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
