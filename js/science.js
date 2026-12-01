@@ -100,6 +100,11 @@ export const REFS = {
     text: '週の総セット数が同じなら、全身・上下・部位別のどの分け方でも筋肥大の効果は大きく変わらない。続けやすい日数に合わせて選べばよい。',
     cites: ['Schoenfeld ら 2019, J Sports Sci（頻度と筋肥大）', 'Ramos-Campo ら 2024, J Strength Cond Res（全身と分割法の比較）'],
   },
+  autoreg: {
+    title: 'セット中の調整（オートレギュレーション）',
+    text: '前のセットの「回数＋余力」から、次のセットでできる回数を見積もる。同じ重さだと、限界近くまでやったあとは次のセットで1回ほど減るのがふつう（休憩2〜3分でも起こる）。見積もりが目標の回数より少なければ重さを最大10%まで下げ、余力が目安より2回以上多ければ1段階上げる。余力の自己申告は平均で約1回ずれるので、1回の差では変えない。重さと回数の換算は Epley 式（1回 ≒ 推定1RMの約3%）。',
+    cites: ['Helms ら 2016, Strength Cond J（余力にもとづく RPE スケール）', 'Helms ら 2018, Front Physiol（RPE での重さ・セット数の調整、次のセットを0〜10%下げる）', 'Halperin ら 2022, Sports Med（余力の見積もりの正確さ、平均約1回のずれ）', 'Mann ら 2010, J Strength Cond Res（APRE：前のセットの回数で次の重さを決める）', 'Senna ら 2016 / Willardson 2006（同じ重さでのセットごとの回数の低下）', 'Refalo ら 2024, J Sports Sci（限界まで vs 余力1〜2回で筋肥大は同程度）'],
+  },
   progression: {
     title: '漸進性過負荷',
     text: '目標回数の上限に届いたら重量を少し上げ、回数を下限に戻す（ダブルプログレッション）。重さか回数を少しずつ増やすことが、筋力・筋肥大を伸ばし続ける基本。',
@@ -572,6 +577,70 @@ export function setPlan(state, name, date = today(), plannedSets = null, planned
     reason = `同じ ${W}kg で、各セット1回ずつ増やしましょう。全セット ${hi}回できたら重量を上げます。`;
   }
   return { date: last.date, last: lastSets, sets, reason, step };
+}
+
+// セット中の調整：今日終えたセットの結果から、残りのセットの重さ・回数を見直す
+// todaySets：今日の本番セット（古い順）。左右別の種目は、左右のうちできた回数の少ない方で考える
+// repRange：回数の目標 [下限, 上限]（自分のメニューで決めた回数、なければ目的の目安）
+export function adjustPlan(state, plan, todaySets, repRange = null) {
+  if (!plan || !todaySets.length) return null;
+  const t = targetsFor(state.profile);
+  const done = todaySets.filter((x) => x.side !== '右').length;
+  if (done >= plan.sets.length) return null;
+  // 今日の予定の回数が目安の範囲の外（重い日の4回など）なら、予定の回数も範囲に入れる
+  const [lo0, hi0] = repRange || t.reps;
+  const lo = Math.min(lo0, plan.sets[done].reps), hi = Math.max(hi0, plan.sets[done].reps);
+  // 最後に終えたセット（左右別なら最後の左右の組で、余力まで含めた回数が少ない方）
+  const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
+  const plannedNext = plan.sets[done];
+  const capOf = (x) => x.reps + (Number.isFinite(x.rir) ? x.rir : (x.reps < plannedNext.reps ? 0 : t.rir[0]));
+  const last = lastPair.reduce((a, x) => (capOf(x) < capOf(a) ? x : a));
+  const W = last.weight;
+  const hasRir = Number.isFinite(last.rir);
+  // 余力の入力がなく、予定の回数をこなせたときは、予定どおりでよい（限界だったかどうか分からないため）
+  if (!hasRir && last.reps >= plannedNext.reps && W >= plannedNext.weight) return null;
+  // 限界まで（余力0〜1）やったあとは、同じ重さで次は1回ほど減る
+  const drop = capOf(last) - last.reps <= 1 ? 1 : 0;
+  const P = Math.max(0, capOf(last) - drop); // 次のセットで、同じ重さでできそうな回数（限界まで）
+  const q = t.rir[0]; // 残したい余力
+  const atSame = P - q; // 同じ重さで目指せる回数
+  const step = plan.step || (W === 0 ? 0 : W < 20 ? 1 : 2.5);
+  const floorStep = (v) => (step ? round1(Math.floor(v / step + 1e-9) * step) : v);
+  const lastTxt = `${W === 0 ? '自重' : `${W}kg`}×${last.reps}回${hasRir ? `・余力${last.rir}` : ''}`;
+  let weight = W, reps, why;
+
+  if (atSame >= lo && atSame <= hi + 1) {
+    reps = Math.min(hi, atSame);
+    if (reps === plannedNext.reps && W === plannedNext.weight) return null; // 予定どおりで良い
+    why = reps < plannedNext.reps
+      ? `同じ重さのまま、${reps}回を目指しましょう。疲れで1回ほど減るのはふつうです。`
+      : `余裕があったので、同じ重さで${reps}回を目指しましょう。`;
+  } else if (atSame > hi + 1) {
+    if (step) {
+      weight = round1(W + step);
+      const est = Math.floor(30 * ((W * (1 + P / 30)) / weight) - 30) - q;
+      reps = Math.max(lo, Math.min(hi, est));
+      why = `余力が目安より多かったので、+${step}kg 上げましょう。`;
+    } else {
+      reps = atSame;
+      why = '余裕があったので、回数を増やしましょう。';
+    }
+  } else if (step) {
+    // 目標の回数に届きそうにない：Epley 式で、目標の回数ができる重さまで下げる（最大10%）
+    const goal = Math.max(lo, Math.min(hi, plannedNext.reps));
+    const e1 = W * (1 + P / 30);
+    const target = e1 / (1 + (goal + q) / 30);
+    const ceilStep = (v) => round1(Math.ceil(v / step - 1e-9) * step);
+    weight = Math.max(floorStep(target), ceilStep(W * 0.9)); // 下げるのは最大10%まで
+    if (weight >= W) weight = round1(W - step);
+    reps = Math.max(1, Math.min(goal, Math.floor(30 * (e1 / weight - 1) + 1e-9) - q));
+    why = `このままだと次は${Math.max(atSame, 0)}回ほどになりそうなので、${round1(W - weight)}kg 下げて${reps}回を目指しましょう。`;
+  } else {
+    reps = Math.max(1, atSame);
+    why = `疲れが出てきたので、${reps}回を目指しましょう。`;
+  }
+  const sets = plan.sets.map((s, i) => (i < done ? s : { weight, reps }));
+  return { sets, note: `${done}セット目（${lastTxt}）の結果から：${why}${hasRir ? '' : '（余力も入れると、より正確になります）'}` };
 }
 
 // 種目ごとの休憩時間：重さを扱う種目は長め、1つの筋肉だけの種目は短め
