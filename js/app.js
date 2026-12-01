@@ -470,10 +470,14 @@ function renderMenu() {
   card.classList.toggle('hidden', !m);
   if (!m) return;
   const date = dateInput.value || today();
+  const allDone = m.items.every((it) => doneSets(date, it.exercise) >= it.sets);
   const beginner = state.profile.experience === 'beginner' && (state.menu.style || 'auto') === 'auto';
   card.replaceChildren(
     el('div', { class: 'menu-head' },
       el('h2', {}, icon('target'), '今日のメニュー'),
+      el('div', { class: 'menu-head-right' },
+      // まだ終わっていない種目があるときだけ、トレーニング中の画面への入口を出す
+      allDone ? null : el('button', { type: 'button', class: 'focus-btn', onclick: openFocus, 'aria-label': 'トレーニング中の画面を開く' }, icon('timer'), '記録モード'),
       m.split === 'custom'
         // 自分で決めたメニューは、その日だけ別の日に切り替えられる
         ? el('select', {
@@ -486,8 +490,7 @@ function renderMenu() {
             renderMenu();
           },
         }, ...m.days.map((name, i) => el('option', { value: i, selected: i === m.index }, name)))
-        : el('span', { class: 'badge' }, m.title)),
-    el('button', { type: 'button', class: 'primary focus-btn', onclick: openFocus }, 'トレーニング中の画面'),
+        : el('span', { class: 'badge' }, m.title))),
     el('ul', { class: 'menu-list' }, ...m.items.map((it) => {
       const done = doneSets(date, it.exercise);
       const complete = done >= it.sets;

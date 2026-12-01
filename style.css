@@ -837,7 +837,14 @@ textarea {
 .mn-items button.small { padding: 4px 10px; min-width: 44px; justify-self: end; }
 
 /* ---------- トレーニング中の画面 ---------- */
-.focus-btn { min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 700; }
+.menu-head-right { display: flex; align-items: center; gap: 8px; }
+.focus-btn {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 32px; margin: 0;
+  padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+}
+.focus-btn .icon { display: inline-block; width: 16px; height: 16px; color: var(--accent-strong); }
+.focus-btn:active { border-color: var(--accent); }
 .focus {
   position: fixed; inset: 0; z-index: 15; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg);
@@ -888,3 +895,7 @@ body.focus-open { overflow: hidden; }
 .fc-list .fc-count { flex: none; font-family: var(--font-num); }
 .suggestion .adjust { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--accent-soft); font-size: 13px; line-height: 1.5; }
 .suggestion .adjust .icon { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--accent-strong); }
+.menu-head h2, .focus-btn { white-space: nowrap; }
+.menu-head .focus-btn { padding: 4px 9px; gap: 4px; }
+.menu-head { flex-wrap: wrap; row-gap: 8px; }
+.menu-head-right { gap: 6px; margin-left: auto; }
