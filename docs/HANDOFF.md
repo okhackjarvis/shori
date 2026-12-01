@@ -37,6 +37,12 @@
 - 押す場所の大きさ：Apple は 44pt、WCAG（AAA）は 44×44 CSS px、間は 8px 以上。よく押すものは画面の下側、削除は主ボタンから離す → 削除ボタンを 44px に（https://w3.org/WAI/WCAG21/Understanding/target-size）
 - オンボーディング：プランが変わる質問だけを聞く。経験者は今のプランを取り込む道を用意する。最初の記録までの手間を小さくする → 中級者・上級者だけ今のメニューを聞く（https://screensdesign.com/articles/fitness-app-onboarding-examples/）
 
+## トレーニング中の画面（2026-12-01）
+
+- 記録タブの「今日のメニュー」に「トレーニング中の画面」ボタン。押すと全画面で、今の種目・セット番号・前回と目標・重量と回数（−／＋と直接入力）・「記録して休憩」・休憩の残り時間・今日の種目の一覧だけを出す
+- 入力と記録はふだんの記録フォーム（`#weight` `#reps` `#add-set-form`）をそのまま使う。休憩タイマーもふだんと同じもの（`renderFocusTimer` で表示だけ写す）
+- 開いたままアプリを閉じると、次に開いたときもこの画面から始まる（`localStorage` の `will-focus`）
+
 ## 今の状態
 
 - 公開中：https://okhackjarvis.github.io/shori/ （`muscle-training-app` ブランチ。PR #1 は開いたまま、マージしていない）

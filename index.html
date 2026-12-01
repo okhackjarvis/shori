@@ -491,6 +491,39 @@
     </div>
   </div>
 
+  <!-- トレーニング中の画面：今のセットだけを大きく出す -->
+  <div id="focus" class="focus hidden" role="dialog" aria-modal="true" aria-labelledby="fc-name">
+    <div class="fc-top">
+      <span class="fc-day" id="fc-day"></span>
+      <button type="button" id="fc-close" class="icon-btn" aria-label="ふだんの画面に戻る"><i data-icon="x" class="icon"></i></button>
+    </div>
+    <div class="fc-main">
+      <div class="fc-head">
+        <h2 id="fc-name" class="fc-name"></h2>
+        <span id="fc-setno" class="fc-setno"></span>
+      </div>
+      <div id="fc-sides" class="fc-sides hidden" role="group" aria-label="右と左">
+        <button type="button" data-side="右">右</button>
+        <button type="button" data-side="左">左</button>
+      </div>
+      <p id="fc-info" class="fc-info"></p>
+      <button type="button" id="fc-warmup" class="fc-warmup hidden"></button>
+      <div class="fc-row">
+        <button type="button" class="fc-step" data-target="weight" data-delta="-2.5" aria-label="重量を減らす"><i data-icon="minus" class="icon"></i></button>
+        <label class="fc-value"><input type="number" id="fc-weight" inputmode="decimal" step="0.1" min="0" placeholder="−" aria-label="重量 (kg)"><small>kg（自重は0）</small></label>
+        <button type="button" class="fc-step" data-target="weight" data-delta="2.5" aria-label="重量を増やす"><i data-icon="plus" class="icon"></i></button>
+      </div>
+      <div class="fc-row fc-reps">
+        <button type="button" class="fc-step" data-target="reps" data-delta="-1" aria-label="回数を減らす"><i data-icon="minus" class="icon"></i></button>
+        <label class="fc-value"><input type="number" id="fc-reps" inputmode="numeric" step="1" min="1" placeholder="−" aria-label="回数"><small>回</small></label>
+        <button type="button" class="fc-step" data-target="reps" data-delta="1" aria-label="回数を増やす"><i data-icon="plus" class="icon"></i></button>
+      </div>
+      <button type="button" id="fc-log" class="primary fc-log">記録して休憩</button>
+      <button type="button" id="fc-timer" class="fc-timer hidden" aria-live="off"></button>
+    </div>
+    <ul id="fc-list" class="fc-list" aria-label="今日の種目"></ul>
+  </div>
+
   <div id="celebrate" class="celebrate hidden" role="status" aria-live="polite"></div>
   <button type="button" id="sound-gate" class="sound-gate hidden">
     <span class="sg-icon">🔈</span>
