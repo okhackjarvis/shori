@@ -858,8 +858,33 @@ body.focus-open { overflow: hidden; }
 .fc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .fc-name { margin: 0; font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; }
 .fc-setno { flex: none; font-family: var(--font-num); font-size: 20px; color: var(--accent-strong); }
-.fc-info { margin: 0; color: var(--muted); }
-.fc-info b { color: var(--text); }
+.fc-info { margin: 0; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.fc-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fc-box { display: flex; flex-direction: column; align-items: center; padding: 10px 8px; border-radius: 14px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); }
+.fc-box.goal { border-color: rgba(227, 19, 44, 0.55); background: rgba(227, 19, 44, 0.12); }
+.fc-box-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.fc-box-num { font-family: var(--font-num); font-size: 40px; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
+.fc-box.goal .fc-box-num { color: var(--accent-strong); }
+.fc-box-num small { font-family: var(--font); font-size: 14px; margin-left: 2px; color: var(--muted); }
+.fc-box-sub { font-size: 13px; color: var(--muted); }
+.fc-prev-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fc-prev-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.fc-prev-set { font-family: var(--font-num); font-size: 15px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.fc-prev-set.now { color: var(--text); border-color: var(--text); }
+.fc-prev-set.done { opacity: 0.45; }
+.fc-adj { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* ジムの雰囲気：天井のライトと、床の縞鋼板（チェッカープレート）のような模様。画像は使わず CSS だけで描く */
+body, .focus {
+  background-color: #08080A;
+  background-image:
+    radial-gradient(ellipse 60% 28% at 50% -6%, rgba(255, 255, 255, 0.10), transparent 70%),
+    radial-gradient(ellipse 70% 40% at 100% 0%, rgba(227, 19, 44, 0.18), transparent 70%),
+    linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.55)),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.022) 0 2px, transparent 2px 14px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.022) 0 2px, transparent 2px 14px);
+  background-attachment: fixed;
+}
 .fc-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .fc-sides button { min-height: 48px; font-weight: 700; }
 .fc-sides button.on { background: var(--accent); color: #fff; border-color: var(--accent); }

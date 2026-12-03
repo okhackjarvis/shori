@@ -45,7 +45,7 @@
       <div class="log-main">
       <div id="menu-card" class="card menu-card hidden"></div>
 
-      <form id="add-set-form" class="card">
+      <form id="add-set-form" class="card" novalidate>
         <div class="field">
           <label for="exercise-input" class="field-label">種目</label>
           <div class="combo" id="exercise-combo">
@@ -82,7 +82,7 @@
             <span class="stepper-label">重量 <small>kg</small></span>
             <div class="stepper-ctrl">
               <button type="button" class="step" data-target="weight" data-delta="-2.5" aria-label="重量を減らす"><i data-icon="minus" class="icon"></i></button>
-              <input type="number" id="weight" inputmode="decimal" step="0.5" min="0" required aria-label="重量 (kg)">
+              <input type="number" id="weight" inputmode="decimal" step="any" min="0" required aria-label="重量 (kg)">
               <button type="button" class="step" data-target="weight" data-delta="2.5" aria-label="重量を増やす"><i data-icon="plus" class="icon"></i></button>
             </div>
           </div>
@@ -357,6 +357,7 @@
           <label class="check"><input type="checkbox" id="opt-sound"> 音</label>
           <label class="check"><input type="checkbox" id="opt-vibe"> バイブ（Android）</label>
           <label class="check"><input type="checkbox" id="opt-warn"> 残り20秒で予告音</label>
+          <button type="button" id="sound-test" class="small">音を試す</button>
           <label class="check"><input type="checkbox" id="opt-warmup"> 1種目目の前にアップを出す</label>
         </div>
         <p class="hint">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えると、スマホの仕組みで音が鳴らないことがあります。iPhone はマナーモードだと鳴りません。</p>
@@ -521,11 +522,11 @@
         <button type="button" data-side="右">右</button>
         <button type="button" data-side="左">左</button>
       </div>
-      <p id="fc-info" class="fc-info"></p>
+      <div id="fc-info" class="fc-info"></div>
       <button type="button" id="fc-warmup" class="fc-warmup hidden"></button>
       <div class="fc-row">
         <button type="button" class="fc-step" data-target="weight" data-delta="-2.5" aria-label="重量を減らす"><i data-icon="minus" class="icon"></i></button>
-        <label class="fc-value"><input type="number" id="fc-weight" inputmode="decimal" step="0.1" min="0" placeholder="−" aria-label="重量 (kg)"><small>kg（自重は0）</small></label>
+        <label class="fc-value"><input type="number" id="fc-weight" inputmode="decimal" step="any" min="0" placeholder="−" aria-label="重量 (kg)"><small>kg（自重は0）</small></label>
         <button type="button" class="fc-step" data-target="weight" data-delta="2.5" aria-label="重量を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
       <div class="fc-row fc-reps">

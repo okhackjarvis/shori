@@ -869,17 +869,48 @@ function updateSoundState() {
 }
 ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (state.settings.sound) ensureAudio(); }, { passive: true }));
 
-function beep(freq, dur, when = 0) {
+// ---- トレーニング向けの音（WebAudio で作る。音の素材ファイルは使わない） ----
+// 低い「ドン」：周波数を急に下げたサイン波（キックドラム風）
+function thump(when = 0, gain = 0.9) {
   if (!audio || !state.settings.sound) return;
   const t = audio.currentTime + when;
   const o = audio.createOscillator(), g = audio.createGain();
-  o.type = 'square'; o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.35, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.type = 'sine';
+  o.frequency.setValueAtTime(140, t);
+  o.frequency.exponentialRampToValueAtTime(45, t + 0.22);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
   o.connect(g); g.connect(audio.destination);
-  o.start(t); o.stop(t + dur + 0.02);
+  o.start(t); o.stop(t + 0.32);
 }
+// 和音の「ジャン」：のこぎり波を少しこもらせて重ねる（パワーコード風）
+function stab(freqs, dur, when = 0, gain = 0.16) {
+  if (!audio || !state.settings.sound) return;
+  const t = audio.currentTime + when;
+  const f = audio.createBiquadFilter();
+  f.type = 'lowpass'; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(900, t + dur);
+  const g = audio.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  f.connect(g); g.connect(audio.destination);
+  freqs.forEach((hz, i) => {
+    const o = audio.createOscillator();
+    o.type = 'sawtooth'; o.frequency.value = hz; o.detune.value = i % 2 ? 6 : -6;
+    o.connect(f); o.start(t); o.stop(t + dur + 0.02);
+  });
+}
+// 残り20秒：短い2連打で「準備」
+function soundReady20() { thump(0, 0.5); stab([440, 659], 0.12, 0, 0.08); stab([440, 659], 0.12, 0.16, 0.08); }
+// 残り3・2・1秒：カウントダウンの「トッ」
+function soundTick(n) { stab([n === 1 ? 880 : 660], 0.07, 0, 0.1); thump(0, 0.35); }
+// 休憩終了：ドン・ドン・ジャーン（「行け」の合図）
+function soundGo() {
+  thump(0); stab([220, 330, 440], 0.16, 0);
+  thump(0.22); stab([220, 330, 440], 0.16, 0.22);
+  thump(0.46, 1); stab([220, 330, 440, 660], 0.9, 0.46, 0.2);
+}
+
 function vibrate(pattern) {
   if (state.settings.vibe && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* 無視 */ } }
 }
@@ -909,8 +940,11 @@ function renderTimer() {
 function timerLoop() {
   T.remaining = (T.endAt - Date.now()) / 1000;
   if (state.settings.warn && !T.warned && T.remaining <= 20 && T.remaining > 0) {
-    T.warned = true; beep(660, 0.12); vibrate(80);
+    T.warned = true; soundReady20(); vibrate(80);
   }
+  // 最後の3秒はカウントダウン
+  const sec = Math.ceil(T.remaining);
+  if (T.remaining > 0 && sec <= 3 && T.ticked !== sec) { T.ticked = sec; soundTick(sec); vibrate(30); }
   if (T.remaining <= 0) { finishTimer(); return; }
   renderTimer();
 }
@@ -921,7 +955,7 @@ function startTimer(sec, label = '休憩') {
   if (T.remaining <= 0) T.remaining = T.total;
   if (state.settings.sound) ensureAudio();
   T.endAt = Date.now() + T.remaining * 1000;
-  T.warned = T.remaining <= 20;
+  T.warned = T.remaining <= 20; T.ticked = null;
   T.running = true;
   clearInterval(T.tick);
   T.tick = setInterval(timerLoop, 200);
@@ -942,7 +976,7 @@ function finishTimer() {
   T.running = false;
   clearInterval(T.tick);
   T.remaining = 0;
-  beep(880, 0.18, 0); beep(880, 0.18, 0.28); beep(1175, 0.45, 0.56);
+  soundGo();
   vibrate([300, 150, 300, 150, 500]);
   releaseWake();
   renderTimer();
@@ -953,7 +987,7 @@ function adjustTimer(delta) {
     T.endAt += delta * 1000;
     T.total = Math.max(T.total + delta, 1);
     T.remaining = (T.endAt - Date.now()) / 1000;
-    T.warned = T.remaining <= 20;
+    T.warned = T.remaining <= 20; T.ticked = null;
     if (T.remaining <= 0) { finishTimer(); return; }
   } else {
     T.remaining = Math.max(0, T.remaining + delta);
@@ -1016,10 +1050,23 @@ function renderFocus() {
   const i = Math.min(done, (plan?.sets.length || 1) - 1);
   const last = plan?.last?.[i];
   const goal = plan?.sets?.[i];
+  // 前回と目標を大きく並べる。下に前回の全セットを出し、今のセットを目立たせる
+  const prevAll = plan?.last || [];
   $('#fc-info').replaceChildren(
-    ...(last ? ['前回 ', el('b', {}, `${weightText(last.weight)}×${last.reps}回`)] : ['前回なし']),
-    ...(goal ? ['　目標 ', el('b', {}, adj ? `${weightText(goal.weight)}×${goal.reps}回` : `${goal.reps}回`)] : []),
-    ...(adj && done < plan.sets.length ? [el('br'), '前のセットに合わせて調整しました'] : []),
+    el('div', { class: 'fc-cmp' },
+      el('div', { class: 'fc-box prev' },
+        el('span', { class: 'fc-box-label' }, last ? `前回の${i + 1}セット目` : '前回'),
+        el('span', { class: 'fc-box-num' }, last ? `${last.reps}` : '−', last ? el('small', {}, '回') : null),
+        el('span', { class: 'fc-box-sub' }, last ? weightText(last.weight) : '記録なし')),
+      el('div', { class: 'fc-box goal' },
+        el('span', { class: 'fc-box-label' }, '今日の目標'),
+        el('span', { class: 'fc-box-num' }, goal ? `${goal.reps}` : '−', goal ? el('small', {}, '回〜') : null),
+        el('span', { class: 'fc-box-sub' }, goal ? weightText(goal.weight) : ''))),
+    ...(prevAll.length ? [el('div', { class: 'fc-prev-row' },
+      el('span', { class: 'fc-prev-label' }, '前回'),
+      ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
+        `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
+    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, '前のセットに合わせて調整しました')] : []),
   );
 
   // アップ（ふだんの画面に出ているときだけ）
@@ -1093,6 +1140,14 @@ $('#timer-minus').addEventListener('click', () => adjustTimer(-15));
 $('#timer-stop').addEventListener('click', stopTimer);
 $('#dial').addEventListener('click', () => { if (!T.running && T.remaining <= 0) stopTimer(); });
 $('#sound-off').addEventListener('click', ensureAudio);
+// 設定：音を試す（残り20秒 → 3・2・1 → 終了の順に鳴らす）
+$('#sound-test').addEventListener('click', () => {
+  ensureAudio();
+  if (!state.settings.sound) { alert('「音」がオフになっています'); return; }
+  soundReady20();
+  [3, 2, 1].forEach((n, i) => setTimeout(() => soundTick(n), 900 + i * 1000));
+  setTimeout(soundGo, 3900);
+});
 $('#sound-gate').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ensureAudio(); $('#sound-gate').classList.add('hidden'); });
 
 // アプリに戻ってきたとき：時間を合わせ直し、音がオフなら「タップして音をオン」を出す
