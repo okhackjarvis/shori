@@ -559,7 +559,8 @@ export function setPlan(state, name, date = today(), plannedSets = null, planned
   const goal = hi;
   // 前回、途中で重さを上げて目標に届かなかったセットがあるときは、目標に届いた中でいちばん重い重さから始める
   const reached = lastSets.filter((x) => x.reps >= goal).map((x) => x.weight);
-  const allTop = atTop.every((x) => x.reps >= goal);
+  // 重さを上げるのは、左右とも全セットが目標に届いたときだけ（弱い側に合わせる）
+  const allTop = last.sets.filter((x) => x.weight === W).every((x) => x.reps >= goal);
 
   let sets, reason;
   const first = lastSets[0];
