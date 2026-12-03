@@ -856,6 +856,7 @@ function ensureAudio() {
     if (AC) { try { audio = new AC(); } catch { audio = null; } }
   }
   if (audio && audio.state !== 'running') audio.resume().then(updateSoundState, updateSoundState);
+  if (audio && customGo.blob && !customGo.buffer) customBuffer(); // 選んだ音を先に読み込んでおく
   if (audio) {
     try {
       const b = audio.createBuffer(1, 1, 22050), src = audio.createBufferSource();
@@ -971,6 +972,78 @@ function soundGo() {
   brass([hz(-5), hz(7), hz(12), hz(16), hz(19), hz(24)], 1.3, 0.66, 0.15);
 }
 
+// ---- 自分で選んだ休憩終了の音。ファイルはこの端末の中（IndexedDB）だけに保存し、サーバーには送らない ----
+let customGo = { blob: null, name: '', buffer: null };
+function soundDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('will-sound', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function soundDbDo(mode, fn) {
+  const db = await soundDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('files', mode); const q = fn(tx.objectStore('files'));
+    tx.oncomplete = () => res(q?.result ?? null); tx.onerror = () => rej(tx.error);
+  });
+}
+function renderCustomSound() {
+  const n = $('#custom-sound-name'); if (!n) return;
+  n.textContent = `休憩終了の音：${customGo.blob ? customGo.name : 'いつもの音'}`;
+  $('#custom-sound-reset').classList.toggle('hidden', !customGo.blob);
+}
+async function loadCustomSound() {
+  try { const r = await soundDbDo('readonly', (s) => s.get('go')); if (r?.blob) customGo = { blob: r.blob, name: r.name || '選んだ音', buffer: null }; } catch { /* 無視 */ }
+  renderCustomSound();
+}
+async function customBuffer() {
+  if (!customGo.blob || !audio) return null;
+  if (!customGo.buffer) {
+    try {
+      const ab = await customGo.blob.arrayBuffer();
+      customGo.buffer = await new Promise((res, rej) => audio.decodeAudioData(ab, res, rej));
+    } catch { customGo.buffer = null; }
+  }
+  return customGo.buffer;
+}
+// 休憩終了の音：選んだ音があればそれを、なければいつもの音を鳴らす
+async function playGo() {
+  if (!audio || !state.settings.sound) return;
+  if (customGo.blob) {
+    const buf = await customBuffer();
+    if (buf) {
+      const src = audio.createBufferSource(); src.buffer = buf;
+      src.connect(audio.destination); src.start();
+      return;
+    }
+    try { await new Audio(URL.createObjectURL(customGo.blob)).play(); return; } catch { /* いつもの音にする */ }
+  }
+  soundGo();
+}
+loadCustomSound();
+$('#custom-sound-pick').addEventListener('click', () => $('#custom-sound').click());
+$('#custom-sound').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0]; e.target.value = '';
+  if (!f) return;
+  if (f.size > 15 * 1024 * 1024) { alert('ファイルが大きすぎます（15MBまで）'); return; }
+  ensureAudio();
+  customGo = { blob: f, name: f.name, buffer: null };
+  if (audio && !(await customBuffer())) {
+    customGo = { blob: null, name: '', buffer: null };
+    alert('この音は読み込めませんでした。別のファイルを選んでください');
+    renderCustomSound(); return;
+  }
+  try { await soundDbDo('readwrite', (s) => s.put({ blob: f, name: f.name }, 'go')); } catch { alert('保存できませんでした'); }
+  renderCustomSound();
+  playGo();
+});
+$('#custom-sound-reset').addEventListener('click', async () => {
+  customGo = { blob: null, name: '', buffer: null };
+  try { await soundDbDo('readwrite', (s) => s.delete('go')); } catch { /* 無視 */ }
+  renderCustomSound();
+});
+
 function vibrate(pattern) {
   if (state.settings.vibe && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* 無視 */ } }
 }
@@ -1036,7 +1109,7 @@ function finishTimer() {
   T.running = false;
   clearInterval(T.tick);
   T.remaining = 0;
-  soundGo();
+  playGo();
   vibrate([300, 150, 300, 150, 500]);
   releaseWake();
   renderTimer();
@@ -1206,7 +1279,7 @@ $('#sound-test').addEventListener('click', () => {
   if (!state.settings.sound) { alert('「音」がオフになっています'); return; }
   soundReady20();
   [3, 2, 1].forEach((n, i) => setTimeout(() => soundTick(n), 1800 + i * 1000));
-  setTimeout(soundGo, 4800);
+  setTimeout(playGo, 4800);
 });
 $('#sound-gate').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ensureAudio(); $('#sound-gate').classList.add('hidden'); });
 
