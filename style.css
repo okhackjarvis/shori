@@ -942,3 +942,19 @@ body, .focus {
 
 /* ダブルタップで拡大しない（ピンチでの拡大はできる） */
 *, *::before, *::after { touch-action: manipulation; }
+
+/* セットの評価・その日の採点 */
+.grade-word { flex: none; font-family: var(--num-font, inherit); font-weight: 900; font-size: 22px; letter-spacing: 0.02em; font-style: italic; }
+.grade-top { color: #ffd54a; }
+.grade-good { color: #fff; }
+.grade-mid { color: #c9cdd3; }
+.grade-low { color: #E3132C; }
+.grade-score { flex: none; font-weight: 900; font-size: 34px; line-height: 1; color: #fff; }
+.grade-score small { font-size: 14px; margin-left: 2px; opacity: 0.8; }
+.grade-word-inline { font-style: italic; letter-spacing: 0.02em; }
+.day-score { display: flex; align-items: baseline; gap: 6px; width: 100%; margin: 4px 0 10px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(227, 19, 44, 0.5); background: rgba(227, 19, 44, 0.12); color: #fff; font: inherit; cursor: pointer; text-align: left; }
+.day-score .ds-label { font-size: 13px; opacity: 0.8; }
+.day-score strong { font-size: 28px; font-weight: 900; line-height: 1; }
+.day-score small { font-size: 13px; }
+.day-score .ds-word { margin-left: auto; font-weight: 800; font-style: italic; letter-spacing: 0.02em; }
+.pb-text span.wrap { white-space: normal; }

@@ -472,6 +472,7 @@ function renderMenu() {
   const date = dateInput.value || today();
   const allDone = m.items.every((it) => doneSets(date, it.exercise) >= it.sets);
   const beginner = state.profile.experience === 'beginner' && (state.menu.style || 'auto') === 'auto';
+  const sc = allDone ? dayScore(date) : null;
   card.replaceChildren(
     el('div', { class: 'menu-head' },
       el('h2', {}, icon('target'), '今日のメニュー'),
@@ -518,6 +519,8 @@ function renderMenu() {
     ...(beginner ? [el('p', { class: 'hint' }, '初心者のうちは、動きが決まっていてフォームを覚えやすいマシン中心のメニューにしています。')] : []),
     evidence('machines', 'split'),
   );
+  if (sc) card.querySelector('.menu-head')?.after(el('button', { type: 'button', class: 'day-score', onclick: () => showScore(date) },
+    el('span', { class: 'ds-label' }, '採点'), el('strong', {}, `${sc.total}`), el('small', {}, '点'), el('span', { class: 'ds-word' }, sc.word)));
 }
 
 
@@ -561,6 +564,7 @@ function plannedRepsFor(name) {
   return m?.items.find((i) => i.exercise === name)?.ownReps || null;
 }
 
+let gradeRef = null; // 今のセットの「前回の同じセット」と「今日の目標」（セットの評価に使う）
 function setSide(v) {
   side = v;
   document.querySelectorAll('#sides button').forEach((b) => b.classList.toggle('on', b.dataset.side === v));
@@ -590,6 +594,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
   if (plan) {
     const ci = Math.min(done, plan.sets.length - 1);
     const cur = plan.sets[ci];
+    gradeRef = { prev: plan.last?.[ci] || null, goal: cur };
     if (!keepInputs || done < plan.sets.length) {
       $('#weight').value = cur.weight;
       // 回数の欄には前回の同じセットの回数を入れておく（前回の記録がなければ目標の回数）
@@ -607,6 +612,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
     );
     box.classList.remove('hidden');
   } else {
+    gradeRef = null;
     box.classList.add('hidden');
     if (!keepInputs) { $('#weight').value = ''; $('#reps').value = ''; }
   }
@@ -674,6 +680,7 @@ $('#add-set-form').addEventListener('submit', (e) => {
   // 追加する前の、この種目のベスト（推定1RM。アップは除く）
   const before = Object.values(state.workouts).flatMap(workSets).filter((s) => s.exercise === set.exercise);
   const prevBest = before.length ? Math.max(...before.map((s) => e1rm(s.weight, s.reps))) : null;
+  const grade = gradeSet(set, gradeRef);
   (state.workouts[date] ||= []).push(set);
   save();
   if (ex.sides) setSide(firstSide ? '左' : '右');
@@ -682,7 +689,8 @@ $('#add-set-form').addEventListener('submit', (e) => {
   const now = e1rm(weight, reps);
   if (prevBest != null && weight > 0 && now > prevBest + 0.05) {
     celebrate(set.exercise, round1(now), round1(now - prevBest));
-  }
+  } else if (grade) showGrade(grade);
+  if (allMenuDone(date)) setTimeout(() => showScore(date), 1200);
   // 最後のセットを終えたら、メニューの次の種目を選んでおく（休憩のあいだに準備できる）
   const nextEx = !firstSide && last ? nextMenuExercise(set.exercise) : null;
   if (nextEx) setExercise(nextEx);
@@ -720,6 +728,91 @@ function celebrate(name, value, diff) {
   if (navigator.vibrate) navigator.vibrate(80);
   clearTimeout(celebrateTimer);
   celebrateTimer = setTimeout(close, 4000);
+}
+
+// ---------- セットの評価と、その日の採点 ----------
+// 1セットの評価：前回の同じセット（推定1RMで比べる）と、今日の目標回数で決める
+function setPoint(s, prev, goal) {
+  const hitGoal = !!goal && s.reps >= goal.reps && s.weight >= goal.weight;
+  const now = e1rm(s.weight || 0, s.reps), was = prev ? e1rm(prev.weight || 0, prev.reps) : null;
+  const diff = was == null ? 0 : now - was;
+  // 自重の種目は推定1RMが0になるので、回数で比べる
+  const better = was == null ? false : (s.weight || prev.weight) ? diff > 0.05 : s.reps > prev.reps;
+  const same = was == null ? true : (s.weight || prev.weight) ? Math.abs(diff) <= 0.05 : s.reps === prev.reps;
+  return { hitGoal, better, same, first: was == null };
+}
+function gradeSet(s, ref) {
+  if (!ref) return null;
+  const p = setPoint(s, ref.prev, ref.goal);
+  if (p.hitGoal && p.better) return { word: 'PERFECT!', jp: '目標クリア＆前回超え', tone: 'top' };
+  if (p.better) return { word: 'GREAT JOB!', jp: '前回より強くなっています', tone: 'good' };
+  if (p.hitGoal) return { word: 'NICE!', jp: '目標クリア', tone: 'good' };
+  if (p.same) return { word: 'KEEP PUSHING!', jp: '前回と同じ。次は1回多く', tone: 'mid' };
+  return { word: 'PUSH HARDER!', jp: '前回より少ない。次は取り返そう', tone: 'low' };
+}
+function showGrade(g) {
+  const box = $('#celebrate');
+  const close = () => { box.classList.add('hidden'); clearTimeout(celebrateTimer); };
+  box.replaceChildren(
+    el('span', { class: `grade-word grade-${g.tone}` }, g.word),
+    el('div', { class: 'pb-text' }, el('span', {}, g.jp)),
+  );
+  box.classList.remove('hidden');
+  box.onclick = close;
+  clearTimeout(celebrateTimer);
+  celebrateTimer = setTimeout(close, 3000);
+}
+function allMenuDone(date) {
+  const m = currentMenu();
+  return !!m && m.items.every((it) => doneSets(date, it.exercise) >= it.sets);
+}
+// その日の採点（100点満点）
+//   やり切り 40点：予定のセットをどれだけやったか
+//   前回超え 40点：前回の同じセットより 強い=1、同じ=0.6、弱い=0.2
+//   目標達成 20点：目標の回数に届いたセットの割合
+function dayScore(date) {
+  const m = currentMenu();
+  if (!m) return null;
+  let planned = 0, done = 0, prog = 0, progN = 0, goalHit = 0, goalN = 0;
+  m.items.forEach((it) => {
+    const plan = setPlan(state, it.exercise, date, it.sets, plannedRepsFor(it.exercise), m.split === 'custom' ? m.index : null);
+    const sets = workSets(state.workouts[date]).filter((x) => x.exercise === it.exercise);
+    planned += it.sets;
+    done += Math.min(doneSets(date, it.exercise), it.sets);
+    ['右', '左', undefined].forEach((sd) => {
+      const mine = sets.filter((x) => (sd === undefined ? !x.side : x.side === sd));
+      mine.forEach((s, i) => {
+        const p = setPoint(s, plan?.last?.[i] || null, plan?.sets?.[i] || null);
+        if (!p.first) { prog += p.better ? 1 : p.same ? 0.6 : 0.2; progN++; }
+        if (plan?.sets?.[i]) { goalHit += p.hitGoal ? 1 : 0; goalN++; }
+      });
+    });
+  });
+  if (!done) return null;
+  const parts = {
+    finish: Math.round(40 * done / planned),
+    progress: Math.round(40 * (progN ? prog / progN : 1)),
+    goal: Math.round(20 * (goalN ? goalHit / goalN : 1)),
+  };
+  const total = parts.finish + parts.progress + parts.goal;
+  const word = total >= 90 ? 'OUTSTANDING!' : total >= 75 ? 'GREAT JOB!' : total >= 60 ? 'GOOD WORK!' : 'PUSH HARDER NEXT TIME!';
+  return { total, parts, word };
+}
+function showScore(date) {
+  const sc = dayScore(date);
+  if (!sc) return;
+  const box = $('#celebrate');
+  const close = () => { box.classList.add('hidden'); clearTimeout(celebrateTimer); };
+  box.replaceChildren(
+    el('span', { class: 'grade-score' }, `${sc.total}`, el('small', {}, '点')),
+    el('div', { class: 'pb-text' },
+      el('strong', { class: 'grade-word-inline' }, sc.word),
+      el('span', { class: 'wrap' }, `やり切り${sc.parts.finish}/40・前回超え${sc.parts.progress}/40・目標${sc.parts.goal}/20`)),
+  );
+  box.classList.remove('hidden');
+  box.onclick = close;
+  clearTimeout(celebrateTimer);
+  celebrateTimer = setTimeout(close, 8000);
 }
 
 function deleteSet(date, index) {
@@ -2335,7 +2428,8 @@ function todayText(date = dateInput.value || today()) {
   const sets = workSets(state.workouts[date]);
   if (!sets.length) return '';
   const lines = [...groupByExercise(sets)].map(([name, list]) => `${name}：${list.map((s) => `${s.side ? `${s.side}` : ''}${s.weight === 0 ? '自重' : `${s.weight}kg`}×${s.reps}${Number.isFinite(s.rir) && s.rir > 0 ? `（余力${s.rir}）` : ''}`).join('、')}`);
-  return `【WILL ${date}】\n${lines.join('\n')}`;
+  const sc = allMenuDone(date) ? dayScore(date) : null;
+  return `【WILL ${date}】\n${lines.join('\n')}${sc ? `\n採点 ${sc.total}点（${sc.word}）` : ''}`;
 }
 async function copyToday() {
   const text = todayText();
