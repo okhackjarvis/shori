@@ -878,12 +878,26 @@ body.focus-open { overflow: hidden; }
 .fc-value small { color: var(--muted); }
 .fc-log { min-height: 64px; font-size: 20px; font-weight: 900; }
 .fc-timer {
-  min-height: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px;
-  background: var(--card-2); border-color: var(--border);
+  display: grid; grid-template-columns: 148px 1fr; gap: 14px; align-items: center;
+  padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--card);
 }
-.fc-t-time { font-family: var(--font-num); font-size: 28px; line-height: 1.1; }
-.fc-t-label { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.fc-timer.finished { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
+.fc-dial { position: relative; width: 148px; height: 148px; padding: 0; border: 0; background: none; border-radius: 50%; }
+.fc-dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.fc-ring-bg { fill: none; stroke: var(--card-2); stroke-width: 10; }
+.fc-ring { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 0.25s linear; filter: drop-shadow(0 0 6px rgba(227, 19, 44, 0.6)); }
+.fc-dial-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.fc-t-time { font-family: var(--font-num); font-size: 44px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
+.fc-t-state { font-size: 12px; color: var(--muted); margin-top: 4px; font-weight: 700; }
+.fc-t-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fc-t-label { margin: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.fc-t-ctrl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fc-t-ctrl button { min-height: 44px; font-family: var(--font-num); font-size: 16px; }
+.fc-t-close { min-height: 36px; font-size: 13px; color: var(--muted); background: none; border: 0; }
+.fc-t-sound { min-height: 40px; font-size: 13px; background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
+.fc-timer.paused .fc-t-time { color: var(--muted); }
+.fc-timer.finished { border-color: var(--accent); background: var(--accent-soft); }
+.fc-timer.finished .fc-t-time, .fc-timer.finished .fc-t-state { color: var(--accent-strong); animation: blink 0.8s step-end infinite; }
+@media (prefers-reduced-motion: reduce) { .fc-timer.finished .fc-t-time, .fc-timer.finished .fc-t-state { animation-duration: 2s; } .fc-ring { transition: none; } }
 .fc-list { list-style: none; margin: 0 auto; padding: 0; max-width: 520px; width: 100%; border-top: 1px solid var(--border); }
 .fc-list li button {
   width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 8px;

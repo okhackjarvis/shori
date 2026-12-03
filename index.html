@@ -502,6 +502,21 @@
         <h2 id="fc-name" class="fc-name"></h2>
         <span id="fc-setno" class="fc-setno"></span>
       </div>
+      <div id="fc-timer" class="fc-timer hidden">
+        <button type="button" id="fc-dial" class="fc-dial" aria-label="休憩タイマー（押すと一時停止・再開）">
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="fc-ring-bg" cx="60" cy="60" r="52"></circle><circle class="fc-ring" id="fc-ring" cx="60" cy="60" r="52"></circle></svg>
+          <span class="fc-dial-in"><span id="fc-t-time" class="fc-t-time" role="timer" aria-live="off"></span><span id="fc-t-state" class="fc-t-state"></span></span>
+        </button>
+        <div class="fc-t-side">
+          <p id="fc-t-label" class="fc-t-label"></p>
+          <div class="fc-t-ctrl">
+            <button type="button" id="fc-t-minus" aria-label="15秒減らす">−15秒</button>
+            <button type="button" id="fc-t-plus" aria-label="15秒増やす">+15秒</button>
+          </div>
+          <button type="button" id="fc-t-sound" class="fc-t-sound hidden">音がオフです。タップしてオン</button>
+          <button type="button" id="fc-t-close" class="fc-t-close">タイマーを閉じる</button>
+        </div>
+      </div>
       <div id="fc-sides" class="fc-sides hidden" role="group" aria-label="右と左">
         <button type="button" data-side="右">右</button>
         <button type="button" data-side="左">左</button>
@@ -519,7 +534,6 @@
         <button type="button" class="fc-step" data-target="reps" data-delta="1" aria-label="回数を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
       <button type="button" id="fc-log" class="primary fc-log">記録して休憩</button>
-      <button type="button" id="fc-timer" class="fc-timer hidden" aria-live="off"></button>
     </div>
     <ul id="fc-list" class="fc-list" aria-label="今日の種目"></ul>
     <button type="button" id="fc-copy" class="fc-copy">今日の記録をコピー（トレーナーに送る）</button>

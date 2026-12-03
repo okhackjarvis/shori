@@ -628,11 +628,18 @@ export function adjustPlan(state, plan, todaySets, repRange = null) {
   const hi = prevPlanned.reps || (repRange || t.reps)[1];
   const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
   const last = lastPair.reduce((a, x) => (x.reps < a.reps ? x : a));
-  const W = Math.max(last.weight, plannedNext.weight);
   const step = plan.step || 0;
+  // 今日のどこかのセットで目標を超えていたら、その重さ +1段階 までは上げてよい（あとのセットを軽くしても、目安は戻さない）
+  const pairs = todaySets.filter((x) => x.side !== '右');
+  const earned = Math.max(0, ...pairs.map((x) => {
+    const mate = x.side === '左' ? todaySets[todaySets.indexOf(x) - 1] : null;
+    const r = mate && mate.side === '右' ? Math.min(x.reps, mate.reps) : x.reps;
+    return step && r > hi ? round1(x.weight + step) : x.weight;
+  }));
+  const W = Math.max(last.weight, plannedNext.weight, earned);
   const lastTxt = `${last.weight === 0 ? '自重' : `${last.weight}kg`}×${last.reps}回`;
   let weight = W, why;
-  if (step && last.reps > hi && last.weight >= prevPlanned.weight) {
+  if (step && last.reps > hi && last.weight >= prevPlanned.weight && round1(last.weight + step) >= W) {
     weight = round1(last.weight + step);
     why = `目標の${hi}回を超えたので、+${step}kg 上げましょう。`;
   } else if (W > plannedNext.weight) {

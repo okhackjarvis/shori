@@ -865,6 +865,7 @@ function ensureAudio() {
 function soundReady() { return !!audio && audio.state === 'running'; }
 function updateSoundState() {
   $('#sound-off').classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
+  $('#fc-t-sound')?.classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
 }
 ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (state.settings.sound) ensureAudio(); }, { passive: true }));
 
@@ -1040,17 +1041,23 @@ function renderFocus() {
   }));
 }
 
+const FC_C = 2 * Math.PI * 52;
 function renderFocusTimer() {
-  const b = $('#fc-timer');
+  const box = $('#fc-timer');
   const shown = !$('#timer').classList.contains('hidden');
-  b.classList.toggle('hidden', !shown);
+  box.classList.toggle('hidden', !shown);
   if (!shown) return;
   const finished = !T.running && T.remaining <= 0;
-  b.classList.toggle('finished', finished);
-  b.replaceChildren(finished
-    ? el('span', { class: 'fc-t-time' }, '休憩終了　次のセットへ')
-    : el('span', { class: 'fc-t-time' }, `${T.running ? '休憩' : '一時停止'} ${fmtSec(T.remaining)}`),
-  el('span', { class: 'fc-t-label' }, finished ? 'タップで閉じる' : T.running ? T.label : 'タップで再開'));
+  box.classList.toggle('finished', finished);
+  box.classList.toggle('paused', !T.running && !finished);
+  $('#fc-t-time').textContent = finished ? '0:00' : fmtSec(T.remaining);
+  $('#fc-t-state').textContent = finished ? '休憩終了' : T.running ? '休憩中' : '一時停止';
+  $('#fc-t-label').textContent = finished ? '次のセットへ。押すと閉じます' : T.label;
+  const frac = T.total > 0 ? Math.max(0, T.remaining) / T.total : 0;
+  const ring = $('#fc-ring');
+  ring.style.strokeDasharray = FC_C;
+  ring.style.strokeDashoffset = FC_C * (1 - frac);
+  $('#fc-t-sound').classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
 }
 
 document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click', () => {
@@ -1068,11 +1075,15 @@ $('#fc-log').addEventListener('click', () => {
   if (empty) { $(`#fc-${empty}`).focus(); return; }
   $('#add-set-form').requestSubmit();
 });
-$('#fc-timer').addEventListener('click', () => {
+$('#fc-dial').addEventListener('click', () => {
   if (T.running) pauseTimer();
   else if (T.remaining > 0) startTimer();
   else stopTimer();
 });
+$('#fc-t-minus').addEventListener('click', () => adjustTimer(-15));
+$('#fc-t-plus').addEventListener('click', () => adjustTimer(15));
+$('#fc-t-close').addEventListener('click', stopTimer);
+$('#fc-t-sound').addEventListener('click', () => { ensureAudio(); renderFocusTimer(); });
 $('#fc-close').addEventListener('click', closeFocus);
 $('#fc-copy').addEventListener('click', () => copyToday());
 
