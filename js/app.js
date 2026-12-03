@@ -2288,3 +2288,16 @@ try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無
 // オフラインで使えるようにし、データが消されにくいようにする
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 navigator.storage?.persist?.().catch(() => {});
+
+// iPhone でダブルタップしても拡大しないようにする（CSS だけでは効かない画面があるため）
+// 2回目のタップの拡大を止め、そのタップはふつうの「押した」として扱う（＋／−の連打はそのまま効く）
+let lastTouchEnd = 0;
+document.addEventListener('touchend', (e) => {
+  const now = Date.now();
+  if (now - lastTouchEnd <= 350 && e.touches.length === 0 && !e.target.closest('input, textarea, select')) {
+    e.preventDefault();
+    const el = e.target.closest('button, a, label, [role="button"]') || e.target;
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+  }
+  lastTouchEnd = now;
+}, { passive: false });
