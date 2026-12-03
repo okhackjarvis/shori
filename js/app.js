@@ -588,10 +588,12 @@ function renderSuggestion({ keepInputs = false } = {}) {
   if (!ex.sides) setSide('右');
 
   if (plan) {
-    const cur = plan.sets[Math.min(done, plan.sets.length - 1)];
+    const ci = Math.min(done, plan.sets.length - 1);
+    const cur = plan.sets[ci];
     if (!keepInputs || done < plan.sets.length) {
       $('#weight').value = cur.weight;
-      $('#reps').value = cur.reps;
+      // 回数の欄には前回の同じセットの回数を入れておく（前回の記録がなければ目標の回数）
+      $('#reps').value = plan.last?.[ci]?.reps ?? cur.reps;
     }
     const lastTxt = plan.last.map((x) => `${x.weight === 0 ? '自重' : x.weight}×${x.reps}${Number.isFinite(x.rir) ? `(余力${x.rir})` : ''}`).join('、');
     box.replaceChildren(
