@@ -870,45 +870,103 @@ function updateSoundState() {
 ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (state.settings.sound) ensureAudio(); }, { passive: true }));
 
 // ---- トレーニング向けの音（WebAudio で作る。音の素材ファイルは使わない） ----
-// 低い「ドン」：周波数を急に下げたサイン波（キックドラム風）
-function thump(when = 0, gain = 0.9) {
-  if (!audio || !state.settings.sound) return;
+// すべての音をコンプレッサーに通して、スマホのスピーカーでも太く・大きく聞こえるようにする
+let sfxBus = null, noiseBuf = null;
+function bus() {
+  if (!audio) return null;
+  if (!sfxBus || sfxBus.context !== audio) {
+    const c = audio.createDynamicsCompressor();
+    c.threshold.value = -18; c.knee.value = 6; c.ratio.value = 6; c.attack.value = 0.002; c.release.value = 0.15;
+    const g = audio.createGain(); g.gain.value = 1.4;
+    c.connect(g); g.connect(audio.destination);
+    sfxBus = c;
+    noiseBuf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return sfxBus;
+}
+function canPlay() { return !!audio && state.settings.sound && !!bus(); }
+// キック（「ドン」）
+function kick(when = 0, gain = 1) {
+  if (!canPlay()) return;
   const t = audio.currentTime + when;
   const o = audio.createOscillator(), g = audio.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(140, t);
-  o.frequency.exponentialRampToValueAtTime(45, t + 0.22);
+  o.frequency.setValueAtTime(160, t);
+  o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
   g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-  o.connect(g); g.connect(audio.destination);
-  o.start(t); o.stop(t + 0.32);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+  o.connect(g); g.connect(sfxBus);
+  o.start(t); o.stop(t + 0.42);
 }
-// 和音の「ジャン」：のこぎり波を少しこもらせて重ねる（パワーコード風）
-function stab(freqs, dur, when = 0, gain = 0.16) {
-  if (!audio || !state.settings.sound) return;
+// ノイズ（スネア・シンバル・上がっていく「シュー」）
+function noise(when, dur, type, freq, gain, freqEnd) {
+  if (!canPlay()) return;
   const t = audio.currentTime + when;
-  const f = audio.createBiquadFilter();
-  f.type = 'lowpass'; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(900, t + dur);
+  const src = audio.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const f = audio.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t);
+  if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const g = audio.createGain();
+  if (freqEnd) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.95); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.03); }
+  else { g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
+  src.connect(f); f.connect(g); g.connect(sfxBus);
+  src.start(t); src.stop(t + dur + 0.05);
+}
+function snare(when = 0, gain = 0.6) {
+  noise(when, 0.18, 'bandpass', 1800, gain);
+  if (!canPlay()) return;
+  const t = audio.currentTime + when;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+  g.gain.setValueAtTime(gain * 0.6, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + 0.12);
+}
+function crash(when = 0, gain = 0.35) { noise(when, 1.4, 'highpass', 5000, gain); }
+// ブラス風の和音（のこぎり波を何本も重ね、フィルターを開いて「パァーン」と鳴らす）
+function brass(freqs, dur, when = 0, gain = 0.12) {
+  if (!canPlay()) return;
+  const t = audio.currentTime + when;
+  const f = audio.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 2;
+  f.frequency.setValueAtTime(500, t);
+  f.frequency.exponentialRampToValueAtTime(4200, t + 0.06);
+  f.frequency.exponentialRampToValueAtTime(1600, t + Math.max(0.1, dur));
   const g = audio.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
+  g.gain.setValueAtTime(gain, t + dur * 0.6);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  f.connect(g); g.connect(audio.destination);
-  freqs.forEach((hz, i) => {
+  f.connect(g); g.connect(sfxBus);
+  freqs.forEach((hz) => [-9, 0, 9].forEach((dt) => {
     const o = audio.createOscillator();
-    o.type = 'sawtooth'; o.frequency.value = hz; o.detune.value = i % 2 ? 6 : -6;
+    o.type = 'sawtooth'; o.frequency.value = hz; o.detune.value = dt;
     o.connect(f); o.start(t); o.stop(t + dur + 0.02);
-  });
+  }));
 }
-// 残り20秒：短い2連打で「準備」
-function soundReady20() { thump(0, 0.5); stab([440, 659], 0.12, 0, 0.08); stab([440, 659], 0.12, 0.16, 0.08); }
-// 残り3・2・1秒：カウントダウンの「トッ」
-function soundTick(n) { stab([n === 1 ? 880 : 660], 0.07, 0, 0.1); thump(0, 0.35); }
-// 休憩終了：ドン・ドン・ジャーン（「行け」の合図）
+// 音の高さ（A2 = 110Hz を基準に半音いくつ上か）
+const hz = (n) => 110 * Math.pow(2, n / 12);
+// 残り20秒：「シュワーッ」と上がっていく音＋ドッ・ドン（そろそろ準備）
+function soundReady20() {
+  noise(0, 0.9, 'bandpass', 400, 0.35, 6000);
+  brass([hz(0), hz(7)], 0.9, 0, 0.05);
+  kick(0.95, 0.9); snare(0.95, 0.5);
+  brass([hz(12), hz(19), hz(24)], 0.25, 0.95, 0.1);
+}
+// 残り3・2・1秒：太鼓とブラスで、1回ごとに音が上がっていく
+function soundTick(n) {
+  const step = { 3: 0, 2: 4, 1: 7 }[n] ?? 0;
+  kick(0, 1); snare(0, n === 1 ? 0.7 : 0.45);
+  brass([hz(12 + step), hz(19 + step)], 0.22, 0, n === 1 ? 0.12 : 0.09);
+}
+// 休憩終了：ダダダッ・ジャーン！（スネアの連打のあと、シンバルとファンファーレ）
 function soundGo() {
-  thump(0); stab([220, 330, 440], 0.16, 0);
-  thump(0.22); stab([220, 330, 440], 0.16, 0.22);
-  thump(0.46, 1); stab([220, 330, 440, 660], 0.9, 0.46, 0.2);
+  [0, 0.08, 0.16].forEach((w, i) => snare(w, 0.4 + i * 0.1));
+  kick(0.26, 1.1); crash(0.26, 0.4);
+  brass([hz(0), hz(12), hz(16), hz(19), hz(24)], 0.18, 0.26, 0.13);
+  kick(0.48, 0.9);
+  brass([hz(0), hz(12), hz(16), hz(19), hz(24)], 0.12, 0.48, 0.12);
+  kick(0.66, 1.1); crash(0.66, 0.45);
+  brass([hz(-5), hz(7), hz(12), hz(16), hz(19), hz(24)], 1.3, 0.66, 0.15);
 }
 
 function vibrate(pattern) {
@@ -1145,8 +1203,8 @@ $('#sound-test').addEventListener('click', () => {
   ensureAudio();
   if (!state.settings.sound) { alert('「音」がオフになっています'); return; }
   soundReady20();
-  [3, 2, 1].forEach((n, i) => setTimeout(() => soundTick(n), 900 + i * 1000));
-  setTimeout(soundGo, 3900);
+  [3, 2, 1].forEach((n, i) => setTimeout(() => soundTick(n), 1800 + i * 1000));
+  setTimeout(soundGo, 4800);
 });
 $('#sound-gate').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ensureAudio(); $('#sound-gate').classList.add('hidden'); });
 
