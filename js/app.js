@@ -477,7 +477,9 @@ function renderMenu() {
       el('h2', {}, icon('target'), '今日のメニュー'),
       el('div', { class: 'menu-head-right' },
       // まだ終わっていない種目があるときだけ、トレーニング中の画面への入口を出す
-      allDone ? null : el('button', { type: 'button', class: 'focus-btn', onclick: openFocus, 'aria-label': 'トレーニング中の画面を開く' }, icon('timer'), '記録モード'),
+      allDone
+        ? el('button', { type: 'button', class: 'focus-btn', onclick: copyToday, 'aria-label': '今日の記録をコピーする' }, icon('share-2'), '記録をコピー')
+        : el('button', { type: 'button', class: 'focus-btn', onclick: openFocus, 'aria-label': 'トレーニング中の画面を開く' }, icon('timer'), '記録モード'),
       m.split === 'custom'
         // 自分で決めたメニューは、その日だけ別の日に切り替えられる
         ? el('select', {
@@ -1072,6 +1074,7 @@ $('#fc-timer').addEventListener('click', () => {
   else stopTimer();
 });
 $('#fc-close').addEventListener('click', closeFocus);
+$('#fc-copy').addEventListener('click', () => copyToday());
 
 $('#timer-toggle').addEventListener('click', () => (T.running ? pauseTimer() : startTimer()));
 $('#timer-plus').addEventListener('click', () => adjustTimer(15));
@@ -2081,6 +2084,58 @@ async function initAuth() {
   else if (!state.profile.onboarded) setupOnboarding();
 }
 
+// ---------- トレーナーからの記録の取り込み（リンク） ----------
+// アドレスの # の後ろ（#m=…）に、圧縮した記録とメニューを入れて渡す。# の後ろはサーバーに送られない
+// 今の記録は消さずに足す：その日の記録がまだない日だけ入れる。メニューと種目の設定は置き換える
+function mergeFromLink() {
+  const m = location.hash.match(/^#m=([A-Za-z0-9_-]+)$/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return m[1];
+}
+
+async function decodeMerge(text) {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return JSON.parse(await new Response(stream).text());
+}
+
+async function applyMerge(text) {
+  let data;
+  try { data = await decodeMerge(text); } catch { alert('リンクの記録を読み込めませんでした'); return; }
+  const days = Object.entries(data.workouts || {}).filter(([d, sets]) => Array.isArray(sets) && !(state.workouts[d] || []).length);
+  const parts = [];
+  if (days.length) parts.push(`記録 ${days.length}日分（${days.map(([d]) => d.slice(5).replace('-', '/')).join('、')}）`);
+  if (data.menu) parts.push('メニュー');
+  if (data.exercises?.length) parts.push('種目の設定');
+  if (!parts.length) { alert('新しく取り込むものはありませんでした'); return; }
+  if (!confirm(`トレーナーから、${parts.join('・')}を取り込みます。今の記録は消えません。よろしいですか？`)) return;
+  days.forEach(([d, sets]) => { state.workouts[d] = sets; });
+  (data.exercises || []).forEach((e) => {
+    const cur = state.exercises.find((x) => x.name === e.name);
+    if (cur) Object.assign(cur, e); else state.exercises.push({ muscles: {}, custom: true, ...e });
+  });
+  if (data.menu) state.menu = { ...state.menu, ...data.menu, overrides: state.menu.overrides || {} };
+  save();
+  refreshAll();
+  alert('取り込みました');
+}
+
+// ---------- 今日の記録をコピー（トレーナーに送る用） ----------
+function todayText(date = dateInput.value || today()) {
+  const sets = workSets(state.workouts[date]);
+  if (!sets.length) return '';
+  const lines = [...groupByExercise(sets)].map(([name, list]) => `${name}：${list.map((s) => `${s.side ? `${s.side}` : ''}${s.weight === 0 ? '自重' : `${s.weight}kg`}×${s.reps}${Number.isFinite(s.rir) && s.rir > 0 ? `（余力${s.rir}）` : ''}`).join('、')}`);
+  return `【WILL ${date}】\n${lines.join('\n')}`;
+}
+async function copyToday() {
+  const text = todayText();
+  if (!text) { alert('この日の記録はまだありません'); return; }
+  try { await navigator.clipboard.writeText(text); alert('今日の記録をコピーしました。トレーナーとのチャットに貼り付けてください。'); }
+  catch { prompt('下の文字をコピーして、トレーナーとのチャットに貼り付けてください', text); }
+}
+
 // ---------- 起動 ----------
 function refreshAll() {
   renderGoalBadge();
@@ -2093,7 +2148,8 @@ function refreshAll() {
 
 hydrateIcons();
 refreshAll();
-initAuth();
+const mergeData = mergeFromLink();
+initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
 try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無視 */ }
 
 // オフラインで使えるようにし、データが消されにくいようにする

@@ -899,3 +899,4 @@ body.focus-open { overflow: hidden; }
 .menu-head .focus-btn { padding: 4px 9px; gap: 4px; }
 .menu-head { flex-wrap: wrap; row-gap: 8px; }
 .menu-head-right { gap: 6px; margin-left: auto; }
+.fc-copy { max-width: 520px; width: 100%; margin: 0 auto; min-height: 44px; font-size: 14px; color: var(--muted); background: none; border: 1px dashed var(--border); }
