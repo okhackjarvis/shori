@@ -539,7 +539,9 @@ export function setPlan(state, name, date = today(), plannedSets = null, planned
   const [lo, hi] = plannedReps || t.reps;
   let h = exerciseHistory(state.workouts, name).filter((x) => x.date < date);
   const days = customDays(state);
-  if (dayIndex != null && days.length > 1) {
+  // 同じ種目が別の日にも役割を変えて入っているとき（胸の日のベンチと脚の日のベンチなど、回数の決め方が違う）だけ、同じ日の前回を使う
+  const rolesDiffer = new Set(days.flatMap((d) => d.items.filter((it) => it.exercise === name).map((it) => String(it.reps || '')))).size > 1;
+  if (dayIndex != null && days.length > 1 && rolesDiffer) {
     const same = h.filter((x) => customDayOf(state, days, x.date) === dayIndex);
     if (same.length) h = same;
   }
@@ -551,96 +553,95 @@ export function setPlan(state, name, date = today(), plannedSets = null, planned
   const lastSets = last.sets.filter((x) => x.side !== '左');
   const W = Math.max(...lastSets.map((x) => x.weight));
   const atTop = lastSets.filter((x) => x.weight === W);
-  const small = ex && Object.keys(ex.muscles || {}).every((m) => !MAJOR_MUSCLES.includes(m));
-  const step = W === 0 ? 0 : (small || W < 20 ? 1 : 2.5);
-  const rirOf = (x) => (Number.isFinite(x.rir) ? x.rir : null);
-  // 回数が1つに決まっている種目（例：5回）は、全セットその回数に届いたら重さを上げる
-  const allTop = atTop.every((x) => x.reps >= hi || (rirOf(x) != null && rirOf(x) > t.rir[1] && x.reps >= lo));
-  const tooHard = atTop.some((x) => rirOf(x) != null && rirOf(x) < t.rir[0] && x.reps < lo);
+  const step = stepFor(name, W, ex);
   const n = plannedSets || Math.max(atTop.length, last.date ? 2 : 3);
+  // 目標は「最低ここまで」の回数（範囲の上限）。全セット限界まで行い、届いても止めない
+  const goal = hi;
+  // 前回、途中で重さを上げて目標に届かなかったセットがあるときは、目標に届いた中でいちばん重い重さから始める
+  const reached = lastSets.filter((x) => x.reps >= goal).map((x) => x.weight);
+  const allTop = atTop.every((x) => x.reps >= goal);
 
   let sets, reason;
+  const first = lastSets[0];
+  const rest = lastSets.slice(1);
+  // メニューでトップセット方式にした種目（menu.custom の項目に top: true）だけ
+  const item = dayIndex != null ? days[dayIndex]?.items.find((it) => it.exercise === name) : null;
+  if (item?.top && rest.length && rest.every((x) => x.weight < first.weight) && lo < hi) {
+    // トップセット＋バックオフ：1セット目は重く少ない回数（範囲の下限）、残りは軽く多い回数（上限）
+    const bw = Math.max(...rest.map((x) => x.weight));
+    const topW = first.reps >= lo && step ? round1(first.weight + step) : first.weight;
+    const backW = rest.filter((x) => x.weight === bw).every((x) => x.reps >= hi) && step ? round1(bw + step) : bw;
+    sets = [{ weight: topW, reps: lo }, ...Array.from({ length: Math.max(1, n - 1) }, () => ({ weight: backW, reps: hi }))];
+    reason = `トップセット ${topW}kg×${lo}回、バックオフ ${backW}kg×${hi}回以上。届いたら次回それぞれ +${step}kg です。`;
+    return { date: last.date, last: lastSets, sets, reason, step };
+  }
+  if (lo === hi) {
+    // 回数を決めた練習（例：5回×3セットを余力2〜3で止める）：全セット余力3以上でできたら重さを上げる
+    const easy = atTop.every((x) => x.reps >= hi && Number.isFinite(x.rir) && x.rir >= 3);
+    const w = easy && step ? round1(W + step) : W;
+    sets = Array.from({ length: n }, () => ({ weight: w, reps: hi }));
+    reason = easy ? `全セット余力3以上で${hi}回できたので +${step}kg。` : `${W}kg×${hi}回を余力2〜3で。全セット余力3以上になったら重さを上げます。`;
+    return { date: last.date, last: lastSets, sets, reason, step };
+  }
   if (allTop && step) {
-    sets = Array.from({ length: n }, () => ({ weight: round1(W + step), reps: lo }));
-    reason = `前回すべてのセットで目標の上限（${hi}回）に届いた（または余力が多かった）ので、+${step}kg に上げて ${lo}回から始めましょう。`;
+    sets = Array.from({ length: n }, () => ({ weight: round1(W + step), reps: goal }));
+    reason = `前回は ${W}kg の全セットで目標の${goal}回に届いたので、+${step}kg に上げましょう。`;
   } else if (allTop) {
-    sets = Array.from({ length: n }, (_, i) => ({ weight: W, reps: (atTop[i] || atTop.at(-1)).reps + 1 }));
+    sets = Array.from({ length: n }, (_, i) => ({ weight: W, reps: Math.max(goal, (atTop[i] || atTop.at(-1)).reps + 1) }));
     reason = '自重の種目なので、各セット1回ずつ増やしましょう。';
-  } else if (tooHard) {
-    sets = Array.from({ length: n }, (_, i) => ({ weight: W, reps: Math.max(1, (atTop[i] || atTop.at(-1)).reps) }));
-    reason = '前回は余力が目安より少なく、回数も届きませんでした。同じ重量・回数でフォームを固めましょう。';
   } else {
-    sets = Array.from({ length: n }, (_, i) => {
-      const prev = (atTop[i] || atTop.at(-1)).reps;
-      return { weight: W, reps: Math.min(hi, Math.max(lo, prev + 1)) };
-    });
-    reason = `同じ ${W}kg で、各セット1回ずつ増やしましょう。全セット ${hi}回できたら重量を上げます。`;
+    const w = reached.length && Math.max(...reached) < W ? Math.max(...reached) : W;
+    sets = Array.from({ length: n }, () => ({ weight: w, reps: goal }));
+    reason = w < W
+      ? `前回 ${W}kg では目標に届かなかったので、目標に届いた ${w}kg で全セット${goal}回以上を目指しましょう。`
+      : `同じ ${w}kg で、全セット${goal}回以上を目指しましょう（限界まで）。全セット届いたら重さを上げます。`;
   }
   return { date: last.date, last: lastSets, sets, reason, step };
 }
 
-// セット中の調整：今日終えたセットの結果から、残りのセットの重さ・回数を見直す
+// 重さの刻み：器具ごとのふつうの刻み（ダンベル 2kg、ケーブル 2.3kg、それ以外は 2.5kg。軽い種目は 1kg）
+// 種目に step を決めてあるときは、それを使う
+export function stepFor(name, W, ex = null) {
+  if (!W) return 0;
+  if (ex && Number.isFinite(ex.step)) return ex.step;
+  if (/ケーブル|プッシュダウン/.test(name)) return 2.3;
+  if (/EZ|スミス|ベンチ/.test(name)) return 2.5;
+  if (/ダンベル|ハンマー|サイドレイズ/.test(name)) return 2;
+  const small = ex && Object.keys(ex.muscles || {}).length && Object.keys(ex.muscles).every((m) => !MAJOR_MUSCLES.includes(m));
+  return small || W < 20 ? 1 : 2.5;
+}
+
+// セット中の調整：今日終えたセットの結果から、残りのセットの重さを見直す
+//  - 目標の回数（範囲の上限）を超えたら、次のセットから1段階上げる
+//  - 届かなくても重さは下げない（比べられるように同じ重さで続ける）
+//  - 予定より重い重さに上げていたら、その重さのまま続ける
 // todaySets：今日の本番セット（古い順）。左右別の種目は、左右のうちできた回数の少ない方で考える
-// repRange：回数の目標 [下限, 上限]（自分のメニューで決めた回数、なければ目的の目安）
 export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
   const t = targetsFor(state.profile);
   const done = todaySets.filter((x) => x.side !== '右').length;
   if (done >= plan.sets.length) return null;
-  // 今日の予定の回数が目安の範囲の外（重い日の4回など）なら、予定の回数も範囲に入れる
-  const [lo0, hi0] = repRange || t.reps;
-  const lo = Math.min(lo0, plan.sets[done].reps), hi = Math.max(hi0, plan.sets[done].reps);
-  // 最後に終えたセット（左右別なら最後の左右の組で、余力まで含めた回数が少ない方）
-  const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
   const plannedNext = plan.sets[done];
-  const capOf = (x) => x.reps + (Number.isFinite(x.rir) ? x.rir : (x.reps < plannedNext.reps ? 0 : t.rir[0]));
-  const last = lastPair.reduce((a, x) => (capOf(x) < capOf(a) ? x : a));
-  const W = last.weight;
-  const hasRir = Number.isFinite(last.rir);
-  // 余力の入力がなく、予定の回数をこなせたときは、予定どおりでよい（限界だったかどうか分からないため）
-  if (!hasRir && last.reps >= plannedNext.reps && W >= plannedNext.weight) return null;
-  // 限界まで（余力0〜1）やったあとは、同じ重さで次は1回ほど減る
-  const drop = capOf(last) - last.reps <= 1 ? 1 : 0;
-  const P = Math.max(0, capOf(last) - drop); // 次のセットで、同じ重さでできそうな回数（限界まで）
-  const q = t.rir[0]; // 残したい余力
-  const atSame = P - q; // 同じ重さで目指せる回数
-  const step = plan.step || (W === 0 ? 0 : W < 20 ? 1 : 2.5);
-  const floorStep = (v) => (step ? round1(Math.floor(v / step + 1e-9) * step) : v);
-  const lastTxt = `${W === 0 ? '自重' : `${W}kg`}×${last.reps}回${hasRir ? `・余力${last.rir}` : ''}`;
-  let weight = W, reps, why;
-
-  if (atSame >= lo && atSame <= hi + 1) {
-    reps = Math.min(hi, atSame);
-    if (reps === plannedNext.reps && W === plannedNext.weight) return null; // 予定どおりで良い
-    why = reps < plannedNext.reps
-      ? `同じ重さのまま、${reps}回を目指しましょう。疲れで1回ほど減るのはふつうです。`
-      : `余裕があったので、同じ重さで${reps}回を目指しましょう。`;
-  } else if (atSame > hi + 1) {
-    if (step) {
-      weight = round1(W + step);
-      const est = Math.floor(30 * ((W * (1 + P / 30)) / weight) - 30) - q;
-      reps = Math.max(lo, Math.min(hi, est));
-      why = `余力が目安より多かったので、+${step}kg 上げましょう。`;
-    } else {
-      reps = atSame;
-      why = '余裕があったので、回数を増やしましょう。';
-    }
-  } else if (step) {
-    // 目標の回数に届きそうにない：Epley 式で、目標の回数ができる重さまで下げる（最大10%）
-    const goal = Math.max(lo, Math.min(hi, plannedNext.reps));
-    const e1 = W * (1 + P / 30);
-    const target = e1 / (1 + (goal + q) / 30);
-    const ceilStep = (v) => round1(Math.ceil(v / step - 1e-9) * step);
-    weight = Math.max(floorStep(target), ceilStep(W * 0.9)); // 下げるのは最大10%まで
-    if (weight >= W) weight = round1(W - step);
-    reps = Math.max(1, Math.min(goal, Math.floor(30 * (e1 / weight - 1) + 1e-9) - q));
-    why = `このままだと次は${Math.max(atSame, 0)}回ほどになりそうなので、${round1(W - weight)}kg 下げて${reps}回を目指しましょう。`;
+  const prevPlanned = plan.sets[done - 1] || plannedNext;
+  // 予定で重さを下げるセット（トップセットのあとのバックオフ）は、予定どおり
+  if (plannedNext.weight < prevPlanned.weight) return null;
+  const hi = prevPlanned.reps || (repRange || t.reps)[1];
+  const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
+  const last = lastPair.reduce((a, x) => (x.reps < a.reps ? x : a));
+  const W = Math.max(last.weight, plannedNext.weight);
+  const step = plan.step || 0;
+  const lastTxt = `${last.weight === 0 ? '自重' : `${last.weight}kg`}×${last.reps}回`;
+  let weight = W, why;
+  if (step && last.reps > hi && last.weight >= prevPlanned.weight) {
+    weight = round1(last.weight + step);
+    why = `目標の${hi}回を超えたので、+${step}kg 上げましょう。`;
+  } else if (W > plannedNext.weight) {
+    why = `上げた ${W}kg のまま続けましょう。`;
   } else {
-    reps = Math.max(1, atSame);
-    why = `疲れが出てきたので、${reps}回を目指しましょう。`;
+    return null; // 予定どおり
   }
-  const sets = plan.sets.map((s, i) => (i < done ? s : { weight, reps }));
-  return { sets, note: `${done}セット目（${lastTxt}）の結果から：${why}${hasRir ? '' : '（余力も入れると、より正確になります）'}` };
+  const sets = plan.sets.map((s, i) => (i < done ? s : { weight, reps: Math.max(s.reps, hi) }));
+  return { sets, note: `${done}セット目（${lastTxt}）の結果から：${why}` };
 }
 
 // 種目ごとの休憩時間：重さを扱う種目は長め、1つの筋肉だけの種目は短め
