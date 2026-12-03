@@ -2086,7 +2086,7 @@ async function initAuth() {
 
 // ---------- トレーナーからの記録の取り込み（リンク） ----------
 // アドレスの # の後ろ（#m=…）に、圧縮した記録とメニューを入れて渡す。# の後ろはサーバーに送られない
-// 今の記録は消さずに足す：その日の記録がまだない日だけ入れる。メニューと種目の設定は置き換える
+// 今の記録は消さずに足す：まだ入っていないセットだけ入れる。メニューと種目の設定は置き換える
 function mergeFromLink() {
   const m = location.hash.match(/^#m=([A-Za-z0-9_-]+)$/);
   if (!m) return null;
@@ -2104,14 +2104,21 @@ async function decodeMerge(text) {
 async function applyMerge(text) {
   let data;
   try { data = await decodeMerge(text); } catch { alert('リンクの記録を読み込めませんでした'); return; }
-  const days = Object.entries(data.workouts || {}).filter(([d, sets]) => Array.isArray(sets) && !(state.workouts[d] || []).length);
+  // 同じ日の記録があるときは、まだ入っていないセットだけを足す（種目・重さ・回数・左右・アップが同じものは同じセットとみなす）
+  const key = (x) => [x.exercise, x.weight, x.reps, x.side || '', x.warmup ? 1 : 0].join('|');
+  const days = Object.entries(data.workouts || {}).filter(([, sets]) => Array.isArray(sets)).map(([d, sets]) => {
+    const have = new Map();
+    (state.workouts[d] || []).forEach((x) => have.set(key(x), (have.get(key(x)) || 0) + 1));
+    const add = sets.filter((x) => { const n = have.get(key(x)) || 0; if (n) { have.set(key(x), n - 1); return false; } return true; });
+    return [d, add];
+  }).filter(([, add]) => add.length);
   const parts = [];
-  if (days.length) parts.push(`記録 ${days.length}日分（${days.map(([d]) => d.slice(5).replace('-', '/')).join('、')}）`);
+  if (days.length) parts.push(`記録 ${days.map(([d, add]) => `${d.slice(5).replace('-', '/')}の${add.length}件`).join('、')}`);
   if (data.menu) parts.push('メニュー');
   if (data.exercises?.length) parts.push('種目の設定');
   if (!parts.length) { alert('新しく取り込むものはありませんでした'); return; }
   if (!confirm(`トレーナーから、${parts.join('・')}を取り込みます。今の記録は消えません。よろしいですか？`)) return;
-  days.forEach(([d, sets]) => { state.workouts[d] = sets; });
+  days.forEach(([d, add]) => { state.workouts[d] = [...(state.workouts[d] || []), ...add]; });
   (data.exercises || []).forEach((e) => {
     const cur = state.exercises.find((x) => x.name === e.name);
     if (cur) Object.assign(cur, e); else state.exercises.push({ muscles: {}, custom: true, ...e });
