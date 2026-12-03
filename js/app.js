@@ -2125,6 +2125,8 @@ async function applyMerge(text) {
   });
   if (data.menu) state.menu = { ...state.menu, ...data.menu, overrides: state.menu.overrides || {} };
   save();
+  // 取り込んだセットで今の種目が終わっていたら、メニューの次の種目に進める（記録モードもそれに合わせる）
+  pickExerciseForDay(true);
   refreshAll();
   alert('取り込みました');
 }
