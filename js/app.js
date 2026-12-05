@@ -1147,7 +1147,35 @@ function releaseWake() {
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
 }
 
+// タイマーの状態を端末に残す（iPhone でほかのアプリから戻ると、ページが読み込み直されて消えることがあるため）
+const TIMER_KEY = 'will-timer';
+function saveTimer() {
+  try {
+    if ($('#timer').classList.contains('hidden')) localStorage.removeItem(TIMER_KEY);
+    else localStorage.setItem(TIMER_KEY, JSON.stringify({ running: T.running, endAt: T.endAt, total: T.total, remaining: T.remaining, label: T.label }));
+  } catch { /* 無視 */ }
+}
+function restoreTimer() {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); } catch { t = null; }
+  if (!t || !(t.total > 0)) return;
+  T.total = t.total; T.label = t.label || '休憩';
+  if (t.running) {
+    const left = (t.endAt - Date.now()) / 1000;
+    // 終わってから10分以上たっていたら出さない
+    if (left < -600) { try { localStorage.removeItem(TIMER_KEY); } catch { /* 無視 */ } return; }
+    if (left > 0) {
+      T.endAt = t.endAt; T.remaining = left; T.running = true;
+      T.warned = left <= 20; T.ticked = null;
+      clearInterval(T.tick); T.tick = setInterval(timerLoop, 200);
+      requestWake();
+    } else { T.running = false; T.remaining = 0; }
+  } else { T.running = false; T.remaining = Math.max(0, t.remaining || 0); }
+  renderTimer();
+}
 function renderTimer() {
+  saveTimer.pending || queueMicrotask(() => { saveTimer.pending = false; saveTimer(); });
+  saveTimer.pending = true;
   const box = $('#timer');
   const finished = !T.running && T.remaining <= 0;
   $('#timer-display').textContent = fmtSec(T.remaining);
@@ -1230,6 +1258,7 @@ function stopTimer() {
   $('#timer').classList.add('hidden');
   $('#sound-off').classList.add('hidden');
   document.title = 'WILL | 科学で鍛える筋トレ記録';
+  saveTimer();
   renderFocusTimer();
 }
 
@@ -2453,6 +2482,7 @@ refreshAll();
 const mergeData = mergeFromLink();
 initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
 try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無視 */ }
+restoreTimer();
 
 // オフラインで使えるようにし、データが消されにくいようにする
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
