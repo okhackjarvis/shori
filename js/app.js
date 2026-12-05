@@ -362,10 +362,20 @@ function chooseCombo(i) {
   setExercise(it.name);
 }
 
+// 左右別の種目は、今日の記録から次にやる側を決める（右のほうが多ければ左）。開き直しても続きの側から始まる
+function syncSide() {
+  const ex = currentExercise();
+  if (!ex?.sides) return;
+  const date = dateInput.value || today();
+  const sets = workSets(state.workouts[date]).filter((x) => x.exercise === ex.name);
+  const r = sets.filter((x) => x.side === '右').length, l = sets.filter((x) => x.side === '左').length;
+  setSide(r > l ? '左' : '右');
+}
 function setExercise(name) {
   $('#exercise-select').value = name;
   combo.input.value = name;
   $('#new-exercise-inline').classList.add('hidden');
+  syncSide();
   renderSuggestion();
   renderMenu();
 }
@@ -2479,6 +2489,7 @@ function refreshAll() {
 
 hydrateIcons();
 refreshAll();
+syncSide(); renderSuggestion({ keepInputs: true });
 const mergeData = mergeFromLink();
 initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
 try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無視 */ }
