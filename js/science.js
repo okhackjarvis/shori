@@ -455,7 +455,9 @@ export const customDays = (state) => (state.menu?.split === 'custom'
 function customDayOf(state, days, date) {
   const o = state.menu?.overrides?.[date];
   if (Number.isInteger(o) && days[o]) return o;
-  const done = new Set(workSets(state.workouts[date]).map((s) => s.exercise));
+  // その日だけ足した種目は、何の日かの判断に使わない（肩の日に腕を足しても「腕の日」にならない）
+  const extra = new Set((state.menu?.extras?.[date]?.items || []).map((it) => it.exercise));
+  const done = new Set(workSets(state.workouts[date]).map((s) => s.exercise).filter((n) => !extra.has(n)));
   if (!done.size) return null;
   let best = null, bestHit = 0;
   days.forEach((d, i) => {
@@ -486,14 +488,19 @@ function buildCustomMenu(state, date) {
   const day = days[index];
   const t = targetsFor(state.profile);
   const map = exerciseMap(state);
-  const items = day.items.map((it) => {
+  // その日だけ足す種目（例：肩の日の最後に腕を足す）。state.menu.extras[日付] = { name, items }
+  const extra = state.menu?.extras?.[date];
+  const have = new Set(day.items.map((it) => it.exercise));
+  const all = [...day.items, ...(extra?.items || []).filter((it) => !have.has(it.exercise))];
+  const items = all.map((it) => {
     const muscle = primaryMuscle(map.get(it.exercise) || {});
     return {
       slot: null, label: MUSCLES[muscle] || '自分の種目', exercise: it.exercise,
       sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
     };
   });
-  return { title: day.name, split: 'custom', index, days: days.map((d) => d.name), items };
+  const title = extra?.items?.length ? `${day.name}＋${extra.name || '追加'}` : day.name;
+  return { title, split: 'custom', index, days: days.map((d) => d.name), items };
 }
 
 export function buildMenu(state, date = today()) {

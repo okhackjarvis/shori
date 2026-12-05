@@ -2415,7 +2415,7 @@ async function applyMerge(text) {
     const cur = state.exercises.find((x) => x.name === e.name);
     if (cur) Object.assign(cur, e); else state.exercises.push({ muscles: {}, custom: true, ...e });
   });
-  if (data.menu) state.menu = { ...state.menu, ...data.menu, overrides: state.menu.overrides || {} };
+  if (data.menu) state.menu = { ...state.menu, ...data.menu, overrides: state.menu.overrides || {}, extras: { ...(state.menu.extras || {}), ...(data.menu.extras || {}) } };
   save();
   // 取り込んだセットで今の種目が終わっていたら、メニューの次の種目に進める（記録モードもそれに合わせる）
   pickExerciseForDay(true);
