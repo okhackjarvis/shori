@@ -626,8 +626,8 @@ export function stepFor(name, W, ex = null) {
 // todaySets：今日の本番セット（古い順）。左右別の種目は、左右のうちできた回数の少ない方で考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
-  // 左右別の種目で右だけ終えたところ（左がまだ）は見直さない。左は右と同じ重さでやる
-  if (todaySets.at(-1).side === '右') return null;
+  // 左右別の種目で右だけ終えたところ（左がまだ）は、右を始める前の見直しのまま（左は右と同じ重さでやる）
+  if (todaySets.at(-1).side === '右') return adjustPlan(state, plan, todaySets.slice(0, -1), repRange);
   const t = targetsFor(state.profile);
   const done = todaySets.filter((x) => x.side !== '右').length;
   if (done >= plan.sets.length) return null;
