@@ -626,6 +626,8 @@ export function stepFor(name, W, ex = null) {
 // todaySets：今日の本番セット（古い順）。左右別の種目は、左右のうちできた回数の少ない方で考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
+  // 左右別の種目で右だけ終えたところ（左がまだ）は見直さない。左は右と同じ重さでやる
+  if (todaySets.at(-1).side === '右') return null;
   const t = targetsFor(state.profile);
   const done = todaySets.filter((x) => x.side !== '右').length;
   if (done >= plan.sets.length) return null;
@@ -635,14 +637,17 @@ export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (plannedNext.weight < prevPlanned.weight) return null;
   const hi = prevPlanned.reps || (repRange || t.reps)[1];
   const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
-  const last = lastPair.reduce((a, x) => (x.reps < a.reps ? x : a));
+  // 左右で重さや回数が違うときは、軽いほう・少ないほうに合わせる
+  const last = { weight: Math.min(...lastPair.map((x) => x.weight)), reps: Math.min(...lastPair.map((x) => x.reps)) };
   const step = plan.step || 0;
   // 今日のどこかのセットで目標を超えていたら、その重さ +1段階 までは上げてよい（あとのセットを軽くしても、目安は戻さない）
   const pairs = todaySets.filter((x) => x.side !== '右');
   const earned = Math.max(0, ...pairs.map((x) => {
     const mate = x.side === '左' ? todaySets[todaySets.indexOf(x) - 1] : null;
-    const r = mate && mate.side === '右' ? Math.min(x.reps, mate.reps) : x.reps;
-    return step && r > hi ? round1(x.weight + step) : x.weight;
+    const both = mate && mate.side === '右';
+    const r = both ? Math.min(x.reps, mate.reps) : x.reps;
+    const w = both ? Math.min(x.weight, mate.weight) : x.weight;
+    return step && r > hi ? round1(w + step) : w;
   }));
   const W = Math.max(last.weight, plannedNext.weight, earned);
   const lastTxt = `${last.weight === 0 ? '自重' : `${last.weight}kg`}×${last.reps}回`;
