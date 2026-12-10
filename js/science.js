@@ -665,7 +665,17 @@ export function adjustPlan(state, plan, todaySets, repRange = null) {
 }
 
 // 種目ごとの休憩時間：重さを扱う種目は長め、1つの筋肉だけの種目は短め
+// トレーナーと決めた休憩（研究ベース：Schoenfeld 2016、Grgic 2017 など）。種目名で決める
+//   大きい筋肉の単関節 2分／多関節 2分30秒／小さい筋肉の単関節 1分30秒
+export function ruleRest(name) {
+  if (/レッグカール|レッグエクステンション|ペックフライ|プリーチャー/.test(name)) return 120;
+  if (/ベンチ|スミス|ディップス|ショルダープレス|サイベックス|スクワット|ブルガリアン|デッドリフト|ロー|チンニング|ラットプル|ライイング/.test(name)) return 150;
+  if (/カール|プッシュダウン|エクステンション|レイズ|フライ|リアデルト|インナーサイ|ハンマー/.test(name)) return 90;
+  return null;
+}
 export function restFor(state, name) {
+  const r = ruleRest(name);
+  if (r != null) return r;
   if (state.settings?.rest != null) return state.settings.rest;
   const base = targetsFor(state.profile).rest;
   const ex = exerciseMap(state).get(name);

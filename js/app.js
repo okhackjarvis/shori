@@ -707,8 +707,16 @@ $('#add-set-form').addEventListener('submit', (e) => {
   // 片側目のあとは1分、最後のセットのあとは種目間の1分30秒、それ以外は種目ごとの休憩
   if (firstSide) startTimer(60, `${ex.name}（反対側へ）`);
   else if (last) startTimer(90, nextEx ? `次：${nextEx}` : '種目間の休憩');
-  else startTimer(restFor(state, ex.name), ex.name);
+  else startTimer(setRest(ex.name, date), ex.name);
 });
+
+// セットのあとの休憩。トップセット方式の種目（ベンチなど）は、トップのあと5分・バックオフのあと3分30秒
+function setRest(name, date) {
+  const m = currentMenu();
+  const item = m?.split === 'custom' ? state.menu.custom?.[m.index]?.items?.find((it) => it.exercise === name) : null;
+  if (item?.top) return workSets(state.workouts[date]).filter((x) => x.exercise === name).length <= 1 ? 300 : 210;
+  return restFor(state, name);
+}
 
 // 追加したセットを光らせ、ボタンとセット数を少し動かす
 function animateAddedSet(name) {
