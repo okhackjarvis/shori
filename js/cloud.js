@@ -133,13 +133,22 @@ export async function pull(userId) {
   const c = await getClient();
   const { data, error } = await c.from('user_data').select('data, updated_at').eq('user_id', userId).maybeSingle();
   if (error) throw error;
-  return data ? { data: data.data, updatedAt: Date.parse(data.updated_at) } : null;
+  return data ? { data: data.data, updatedAt: Date.parse(data.updated_at), rev: data.updated_at } : null;
 }
 
-export async function push(userId, data, updatedAt) {
+// rev：直前に読んだクラウドの版。そのあいだに別の端末が保存していたら、上書きせず false を返す
+export async function push(userId, data, updatedAt, rev = null) {
   const c = await getClient();
-  const { error } = await c.from('user_data').upsert({ user_id: userId, data, updated_at: new Date(updatedAt).toISOString() });
+  const row = { data, updated_at: new Date(updatedAt).toISOString() };
+  if (!rev) {
+    const { error } = await c.from('user_data').insert({ user_id: userId, ...row });
+    if (error?.code === '23505') return false; // 別の端末が先に作っていた
+    if (error) throw error;
+    return true;
+  }
+  const { data: done, error } = await c.from('user_data').update(row).eq('user_id', userId).eq('updated_at', rev).select('user_id');
   if (error) throw error;
+  return done.length > 0;
 }
 
 export async function deleteAccount() {

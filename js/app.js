@@ -4,6 +4,7 @@ import {
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
   e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems,
 } from './science.js';
+import { mergeWorkouts } from './merge.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
 import { tipsFor } from './tips.js';
@@ -81,8 +82,15 @@ function normalize(s) {
   };
 }
 
+// 前に同期したときの記録 { at: クラウドの保存時刻, workouts }。端末ごとの追加・削除を見分けるために使う。
+// 記録と必ず一緒に書く（別の画面が片方だけ書くと、消したと見まちがえるため）
+const BASE_KEY = 'will-sync-base';
+let syncBase = null;
+try { syncBase = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); } catch { /* 無視 */ }
+
 function writeLocal() {
   try {
+    if (syncBase) localStorage.setItem(BASE_KEY, JSON.stringify(syncBase)); else localStorage.removeItem(BASE_KEY);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     alert('保存できませんでした。ブラウザの設定を確認してください。');
@@ -91,7 +99,7 @@ function writeLocal() {
 
 // 端末に保存し、ログインしていればクラウドにも送る
 function save() {
-  state.sync.updatedAt = Date.now();
+  state.sync.updatedAt = Math.max(Date.now(), (state.sync.updatedAt || 0) + 1);
   writeLocal();
   schedulePush();
 }
@@ -333,8 +341,9 @@ function openCombo() {
   const q = combo.input.value === $('#exercise-select').value ? '' : combo.input.value.trim();
   const found = exerciseMatches(q);
   combo.items = found.map((ex) => ({ type: 'ex', name: ex.name, ex }));
-  if (q && !state.exercises.some((e) => norm(e.name) === norm(q))) combo.items.push({ type: 'new', name: q });
-  combo.active = combo.items.length ? 0 : -1;
+  if (q && !found.some((e) => norm(e.name) === norm(q))) combo.items.push({ type: 'new', name: q });
+  // 何も変えていないときは、今の種目のまま（先頭にすると、確定しただけで別の種目に変わってしまう）
+  combo.active = q ? 0 : combo.items.findIndex((it) => it.name === $('#exercise-select').value);
   renderCombo();
   combo.list.classList.remove('hidden');
   combo.input.setAttribute('aria-expanded', 'true');
@@ -2810,11 +2819,56 @@ function schedulePush() {
   pushTimer = setTimeout(pushNow, 1500);
 }
 
-async function pushNow() {
-  if (!user) return;
+const setBase = (at, workouts) => { syncBase = { at, workouts: JSON.parse(JSON.stringify(workouts || {})) }; };
+const unsynced = () => !!user && state.sync.updatedAt !== syncBase?.at;
+
+// クラウドの記録を取り込む。セットは両方を合わせ、メニューや設定は新しいほうを使う
+function absorb(remote) {
+  const mine = state.sync.updatedAt || 0;
+  // 前回の同期の控えがないとき：全部送り終えていればこの端末は変わっていない。そうでなければ両方のセットを残す
+  const base = syncBase?.workouts || (mine <= (state.sync.syncedAt || 0) ? state.workouts : null);
+  const workouts = mergeWorkouts(base, state.workouts, remote.data.workouts || {});
+  const strip = (x) => JSON.stringify({ ...x, sync: null });
+  const before = strip(state);
+  const sync = state.sync;
+  if (remote.updatedAt > mine) state = normalize(remote.data);
+  state.workouts = workouts;
+  const same = JSON.stringify(workouts) === JSON.stringify(remote.data.workouts || {});
+  state.sync = { ...sync, ownerId: user.id, syncedAt: Date.now(),
+    updatedAt: same && remote.updatedAt >= mine ? remote.updatedAt : Math.max(Date.now(), mine, remote.updatedAt + 1) };
+  setBase(remote.updatedAt, remote.data.workouts);
+  writeLocal();
+  if (strip(state) === before) return;
+  // 取り込んでも、選んでいた種目と、入力中の重さ・回数は変えない
+  const [name, weight, reps] = ['#exercise-select', '#weight', '#reps'].map((id) => $(id).value);
+  refreshAll();
+  if (!name) return;
+  if ($('#exercise-select').value !== name) setExercise(name);
+  $('#weight').value = weight;
+  $('#reps').value = reps;
+  renderFocus();
+}
+
+// 同期：クラウドを読んで合わせてから送る。送る直前に別の端末が保存していたら、読み直してやり直す
+let syncing = null;
+function pushNow() {
+  if (!user) return Promise.resolve();
   clearTimeout(pushTimer);
+  syncing = (syncing || Promise.resolve()).then(syncOnce);
+  return syncing;
+}
+async function syncOnce() {
+  if (!user) return;
   try {
-    await cloud.push(user.id, state, state.sync.updatedAt || Date.now());
+    for (let i = 0; ; i++) {
+      const remote = await cloud.pull(user.id);
+      if (remote && remote.updatedAt !== syncBase?.at) absorb(remote);
+      if (remote && state.sync.updatedAt === remote.updatedAt) break; // 送るものがない
+      const at = state.sync.updatedAt || Date.now();
+      const copy = JSON.parse(JSON.stringify(state));
+      if (await cloud.push(user.id, copy, at, remote?.rev)) { setBase(at, copy.workouts); break; }
+      if (i >= 3) throw new Error('busy');
+    }
     state.sync.syncedAt = Date.now();
     syncStatus = '';
     writeLocal();
@@ -2825,9 +2879,9 @@ async function pushNow() {
 }
 
 function replaceWithCloud(remote) {
-  const keepSync = { ownerId: user.id, updatedAt: remote.updatedAt, syncedAt: Date.now() };
   state = normalize(remote.data);
-  state.sync = keepSync;
+  state.sync = { ownerId: user.id, updatedAt: remote.updatedAt, syncedAt: Date.now() };
+  setBase(remote.updatedAt, remote.data.workouts);
   writeLocal();
   refreshAll();
 }
@@ -2863,17 +2917,17 @@ async function syncAfterSignIn(u) {
     if (!remote) {
       // クラウドが空：この端末の記録を初めて保存する
       state.sync.ownerId = user.id;
+      syncBase = null;
       if (!state.sync.updatedAt) state.sync.updatedAt = Date.now();
       await pushNow();
     } else if (state.sync.ownerId === user.id) {
-      // 同じアカウント：新しい方を使う
-      if (remote.updatedAt > (state.sync.updatedAt || 0)) replaceWithCloud(remote);
-      else if ((state.sync.updatedAt || 0) > remote.updatedAt) await pushNow();
+      // 同じアカウント：両方の記録を合わせる
+      await pushNow();
     } else if (hasLocalData()) {
       // ログイン前の記録とクラウドの記録が両方ある
       const pick = await chooseData(remote);
       if (pick === 'cloud') replaceWithCloud(remote);
-      else { state.sync.ownerId = user.id; state.sync.updatedAt = Date.now(); await pushNow(); }
+      else { state.sync.ownerId = user.id; setBase(remote.updatedAt, remote.data.workouts); state.sync.updatedAt = Math.max(Date.now(), remote.updatedAt + 1); await pushNow(); }
     } else {
       replaceWithCloud(remote);
     }
@@ -2886,16 +2940,12 @@ async function syncAfterSignIn(u) {
   if (!state.profile.onboarded) setupOnboarding();
 }
 
-// 別の端末で更新されていたら取り込む（アプリに戻ってきたとき）
-async function pullIfNewer() {
-  if (!user) return;
-  try {
-    const remote = await cloud.pull(user.id);
-    if (remote && remote.updatedAt > (state.sync.updatedAt || 0)) replaceWithCloud(remote);
-  } catch { /* 通信できないときはそのまま */ }
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullIfNewer(); });
-window.addEventListener('online', () => { if (user && (state.sync.updatedAt || 0) > (state.sync.syncedAt || 0)) pushNow(); });
+// アプリに戻ってきたときは別の端末の記録を取り込み、離れるときはまだ送っていない記録をすぐ送る
+document.addEventListener('visibilitychange', () => {
+  if (!user || signingIn) return;
+  if (document.visibilityState === 'visible' || unsynced()) pushNow();
+});
+window.addEventListener('online', () => { if (unsynced()) pushNow(); });
 
 // ログイン画面
 function showLogin() {
@@ -3022,11 +3072,12 @@ function renderAccount() {
 
 async function logout() {
   if (!confirm('ログアウトしますか？\nこの端末の記録は消えます。続きを使うには引き継ぎコードが必要です。コードを保存してあるか確かめてから進めてください。')) return;
-  if ((state.sync.updatedAt || 0) > (state.sync.syncedAt || 0)) await pushNow();
+  if (unsynced()) await pushNow();
   await cloud.signOut();
   user = null;
   // 別の人がこの端末を使ってもいいように、端末の記録を消す
   state = normalize({});
+  syncBase = null;
   writeLocal();
   refreshAll();
   showLogin();
@@ -3038,6 +3089,7 @@ async function removeAccount() {
     await cloud.deleteAccount();
     user = null;
     state = normalize({});
+    syncBase = null;
     writeLocal();
     refreshAll();
     showLogin();
@@ -3177,7 +3229,7 @@ restoreTimer();
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then((reg) => {
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
   }).catch(() => {});
   // 開いたまま新しい版が出たら知らせる（閉じて開き直さなくても使えるように）
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) showToast('WILL が新しくなりました', ['更新する', () => location.reload()]); });
