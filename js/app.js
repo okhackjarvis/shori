@@ -2,8 +2,9 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes,
 } from './science.js';
+import { PAIN_PARTS, howToUrl } from './pain.js';
 import { mergeWorkouts } from './merge.js';
 import { backupDay, clearBackups, listBackups, lostSets } from './backup.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
@@ -73,6 +74,7 @@ function normalize(s) {
     periods: Array.isArray(s.periods) ? s.periods : [],
     settings: { sound: true, vibe: true, warn: true, warmup: true, ...obj(s.settings), rest },
     notes: obj(s.notes),
+    pain: obj(s.pain), painTry: obj(s.painTry), painOk: obj(s.painOk), // 痛い種目・試している種目・痛まなかった種目（science.js）
     exNotes: obj(s.exNotes),
     aliases: obj(s.aliases), // まとめた種目 { 前の名前: 残した名前 }
     notSame: Array.isArray(s.notSame) ? s.notSame : [], // 「別の種目」と答えた組
@@ -573,7 +575,7 @@ function renderMenu() {
           el('span', { class: 'menu-check' }, complete ? icon('check') : String(m.items.indexOf(it) + 1)),
           el('span', { class: 'menu-text' },
             el('span', { class: 'menu-name' }, it.exercise, it.pinned ? el('span', { class: 'pin' }, '固定') : null),
-            el('span', { class: 'menu-sub' }, `${it.label}・${it.sets}セット × ${repsText(it.reps)}回・${done}/${it.sets}`)),
+            el('span', { class: 'menu-sub' }, `${state.pain[it.exercise] ? `お休み中（${PAIN_PARTS[state.pain[it.exercise].part]}）・` : ''}${it.label}・${it.sets}セット × ${repsText(it.reps)}回・${done}/${it.sets}`)),
         ),
         alts.length > 1 ? el('button', {
           type: 'button', class: 'menu-swap', 'aria-label': `${it.label}の種目を入れ替える`,
@@ -841,6 +843,144 @@ function renderPicker() {
   $('#me-list').replaceChildren(...(rows.length ? rows : [el('li', { class: 'me-group' }, 'もうメニューに入っています')]));
 }
 
+// ---- 「痛い」：その種目を休みにして、負担が軽めの種目を出す ----
+const howTo = (name) => el('a', { class: 'how-to', href: howToUrl(name), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${name}の動きを YouTube で見る` }, '動きを見る');
+let paining = null;
+function renderPain(name) {
+  const p = state.pain[name];
+  document.querySelectorAll('.pain-btn').forEach((b) => {
+    b.textContent = p ? `お休み中（${PAIN_PARTS[p.part]}）` : '痛い';
+    b.classList.toggle('on', !!p);
+    b.classList.toggle('hidden', !name);
+  });
+  document.querySelectorAll('.how-link').forEach((a) => { a.href = howToUrl(name); a.classList.toggle('hidden', !name); });
+  document.querySelectorAll('.pain-ask').forEach((box) => box.replaceChildren(...painAsk(name)));
+}
+function openPain() {
+  hideToast();
+  paining = $('#exercise-select').value;
+  if (!paining) return;
+  renderPainSheet();
+  $('#pain').classList.remove('hidden');
+  $('#pain-title').focus();
+}
+function closePain() { $('#pain').classList.add('hidden'); paining = null; }
+function renderPainSheet() {
+  const name = paining, p = state.pain[name];
+  $('#pain-title').textContent = p ? `「${name}」はお休み中` : 'どこが痛い？';
+  if (!p) {
+    $('#pain-body').replaceChildren(
+      el('div', { class: 'pain-parts' }, ...Object.entries(PAIN_PARTS).map(([part, label]) => el('button', { type: 'button', onclick: () => {
+        state.pain[name] = { part, since: today() };
+        delete state.painTry[name];
+        if (state.painOk[name]) state.painOk[name] = state.painOk[name].filter((x) => x !== part);
+        offerDrop(null);
+        save();
+        renderLog();
+        renderPainSheet();
+      } }, label))),
+      el('p', { class: 'hint' }, '胸の痛み・息苦しさ・冷や汗があるときは、すぐにやめて救急に連絡してください。'));
+    return;
+  }
+  const used = new Set((currentMenu()?.items || []).map((x) => x.exercise));
+  const list = painSubstitutes(state, name, p.part, used);
+  $('#pain-body').replaceChildren(
+    el('p', {}, '治るまで、この種目は重さも回数も増やしません。'),
+    ...(list.length ? [
+      el('p', { class: 'me-group' }, `代わりに試す候補（${PAIN_PARTS[p.part]}の負担が軽め）`),
+      ...list.map((ex) => el('div', { class: 'try-row' },
+        el('span', { class: 'try-name' }, ex.name, (state.painOk[ex.name] || []).includes(p.part) ? el('small', {}, '前に試して痛みなし') : null),
+        howTo(ex.name),
+        el('button', { type: 'button', onclick: () => painSwap(name, ex.name, p.part) }, 'これにする'))),
+      el('p', { class: 'hint' }, 'ふだんの6割くらいの重さから試し、少しでも痛ければやめましょう。痛まないとは限りません。'),
+    ] : [el('p', { class: 'hint' }, '負担が軽めの代わりは見つかりませんでした。今日は休むのがおすすめです。')]),
+    el('button', { type: 'button', class: 'primary', onclick: () => painSkip(name) }, '今日は休んで、次の種目へ'),
+    el('button', { type: 'button', onclick: () => painDone(name) }, 'もう痛くない（軽めから再開）'),
+    el('p', { class: 'hint' }, '力が入らない、しびれる、夜も痛い、腫れている、急に痛めた、のどれかがあれば、早めに整形外科で診てもらいましょう。1〜2週間たっても良くならないときも受診してください。'));
+}
+function painSwap(from, to, part) {
+  closePain();
+  if (!(state.painOk[to] || []).includes(part)) state.painTry[to] = { part, since: today() };
+  const items = currentMenu() ? itemsNow() : [];
+  const i = items.findIndex((x) => x.exercise === from);
+  if (i < 0) { save(); setExercise(to); return; }
+  const { reps, top, auto, ...rest } = items[i];
+  const r = swapReps(state, from, to, reps);
+  items[i] = { ...rest, exercise: to, ...(r ? { reps: r } : {}) };
+  editMenu(items, `「${to}」に変えました`, { type: 'replace', from, item: items[i], extra: items[i].extra });
+}
+function painSkip(name) {
+  closePain();
+  const items = currentMenu() ? itemsNow() : [];
+  if (items.length > 1 && items.some((x) => x.exercise === name)) deleteMenuItem(name);
+  else showToast('今日はここまでにしましょう');
+}
+function painDone(name) {
+  const { part } = state.pain[name];
+  delete state.pain[name];
+  state.painTry[name] = { part, since: today() };
+  closePain();
+  save();
+  renderLog();
+  showToast(`「${name}」を軽めの重さから再開します`);
+}
+// 試した種目が終わったら、痛みが出たかを聞く
+function painAsk(current) {
+  const date = dateInput.value || today();
+  const hit = Object.entries(state.painTry).find(([n, t]) => {
+    const done = Object.keys(state.workouts).some((d) => d >= t.since && d < date && workSets(state.workouts[d]).some((s) => s.exercise === n));
+    const now = doneSets(date, n);
+    return done || (now > 0 && (n !== current || now >= (plannedSetsFor(n) || 1)));
+  });
+  if (!hit) return [];
+  const [name, { part }] = hit;
+  const answer = (hurt) => {
+    delete state.painTry[name];
+    if (hurt) state.pain[name] = { part, since: today() };
+    else state.painOk[name] = [...new Set([...(state.painOk[name] || []), part])];
+    save();
+    renderLog({ keepInputs: true });
+    showToast(hurt ? `「${name}」もお休み中にしました。今日は${PAIN_PARTS[part]}を休ませましょう` : `「${name}」は痛みなし、と覚えました`);
+  };
+  return [el('p', {}, `「${name}」で${PAIN_PARTS[part]}の痛みは出ましたか？`), el('div', { class: 'row' },
+    el('button', { type: 'button', onclick: () => answer(false) }, '出なかった'), el('button', { type: 'button', onclick: () => answer(true) }, '出た'))];
+}
+document.querySelectorAll('.pain-btn').forEach((b) => b.addEventListener('click', openPain));
+$('#pain-close').addEventListener('click', closePain);
+$('#pain').addEventListener('click', (e) => { if (e.target.id === 'pain') closePain(); });
+$('#pain').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePain(); });
+
+// ---- おすすめの種目：動きを見て、そのまま今日のメニューに足す ----
+function tryRow(name) {
+  const inMenu = (currentMenu()?.items || []).some((x) => x.exercise === name);
+  return el('div', { class: 'try-row' }, el('span', { class: 'try-name' }, name), howTo(name),
+    el('button', { type: 'button', disabled: inMenu, onclick: () => addTry(name) }, inMenu ? '追加済み' : '＋ 足す'));
+}
+function addTry(name) {
+  if (!currentMenu()) { setExercise(name); showTab('log'); return; }
+  const item = { exercise: name, sets: 3 };
+  editMenu([...itemsNow(), item], `「${name}」を足しました`, { type: 'add', item });
+  renderers.analysis();
+}
+// 写真を見て自分で選んだ「気になる部位」。やった量と合わせて、次にすることを1つ出す
+function lookCard(rows) {
+  const list = rows.filter((r) => (state.profile.focus || []).includes(r.muscle));
+  if (!list.length) return null;
+  return el('div', { class: 'card', id: 'look-card' }, el('h2', {}, '伸ばしたい部位'),
+    ...list.map((r) => {
+      const label = MUSCLES[r.muscle];
+      if (soreMuscle(state, r.muscle)) return el('div', { class: 'look' }, el('strong', {}, label), el('p', { class: 'hint' }, '痛い場所に近いので、増やすのは治ってからにしましょう。'));
+      if (!r.target) return el('div', { class: 'look' }, el('strong', {}, label), el('p', { class: 'hint' }, '設定で「避けたい部位」になっています。'));
+      const short = r.sets < r.target.lo;
+      const ex = suggestExercises(state, r.muscle, 2, !short);
+      return el('div', { class: 'look' }, el('strong', {}, `${label}：${short ? '量が足りないかもしれません' : '量は足りています'}`),
+        el('p', { class: 'hint' }, short ? `直近7日で ${r.sets} セット（目安 ${r.target.lo}〜${r.target.hi}）。次のどちらかを足してみましょう。`
+          : `直近7日で ${r.sets} セット（目安 ${r.target.lo}〜${r.target.hi}）。増やすより、種目を1つ変えて試しましょう。`),
+        ...ex.map(tryRow));
+    }),
+    el('a', { class: 'hint', href: 'photo.html' }, '写真を見て選び直す'));
+}
+
 $('#me-search').addEventListener('input', renderPicker);
 $('#me-delete').addEventListener('click', () => { const { name } = picking; closePicker(); deleteMenuItem(name); });
 // 器具が空くのを待つ：最後に回して、まだ終わっていない次の種目に進む
@@ -1087,6 +1227,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
     $('#tips').open = state.profile.experience === 'beginner' && done === 0;
   }
   $('#ex-note').value = state.exNotes[name] || '';
+  renderPain(name);
   renderFocus();
 }
 
@@ -2011,6 +2152,7 @@ function renderFocus() {
   if (adj) plan.sets = adj.sets;
   const total = plan?.sets.length || planned || 0;
 
+  renderPain(name);
   $('#fc-day').textContent = menu ? `今日：${menu.title}` : '';
   $('#fc-name').textContent = name || '種目を選んでください';
   $('#fc-setno').textContent = total ? `${Math.min(done + 1, total)}/${total}セット` : `${done + 1}セット目`;
@@ -2038,7 +2180,8 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
-    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: '直前のセットに合わせています' }[adj.dir])] : []),
+    ...(plan?.eased && !adj ? [el('p', { class: 'fc-adj' }, state.pain[name] || state.painTry[name] ? '軽めで試します。痛ければやめましょう' : '痛みがあるので、増やしません')] : []),
+    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: plan.eased ? '痛みがあるので、増やしません' : '直前のセットに合わせています' }[adj.dir])] : []),
   );
 
   // アップ（ふだんの画面に出ているときだけ）
@@ -2063,7 +2206,7 @@ function renderFocus() {
     const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
     return swipeToDelete(el('li', { class: cls },
       el('button', { type: 'button', onclick: () => setExercise(it.exercise) },
-        el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise),
+        el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise, state.pain[it.exercise] ? el('small', { class: 'rest-tag' }, `お休み中（${PAIN_PARTS[state.pain[it.exercise].part]}）`) : null),
         el('span', { class: 'fc-count' }, `${d}/${it.sets}`)),
       dragHandle(it.exercise, k)), it.exercise);
   }));
@@ -2193,12 +2336,12 @@ renderers.analysis = function renderAnalysis() {
   if (!hasData) {
     headline = 'まずは今週のトレーニングを記録しましょう';
     sub = '記録すると、部位ごとの量や弱点をここで分析します。';
-  } else if (weak.length) {
-    headline = `${weak.slice(0, 2).map((r) => MUSCLES[r.muscle]).join('と')}が少なめです`;
+  } else if (weak.some((r) => !soreMuscle(state, r.muscle))) {
+    headline = `${weak.filter((r) => !soreMuscle(state, r.muscle)).slice(0, 2).map((r) => MUSCLES[r.muscle]).join('と')}が少なめです`;
     sub = `ほかの部位とのバランスを取ると、見た目も力も伸びやすくなります。`;
   } else {
-    headline = '主な部位をバランスよく鍛えられています';
-    sub = 'この調子で、重さか回数を少しずつ増やしていきましょう。';
+    headline = weak.length ? '痛いところを休ませながら進めましょう' : '主な部位をバランスよく鍛えられています';
+    sub = weak.length ? '痛くない種目だけを続けて、増やすのは治ってからにしましょう。' : 'この調子で、重さか回数を少しずつ増やしていきましょう。';
   }
   cards.push(el('div', { class: 'card hero' },
     el('h2', {}, `今週の分析・${GOALS[p.goal].short}`),
@@ -2214,14 +2357,21 @@ renderers.analysis = function renderAnalysis() {
     tile('平均の余力', ic.avgRir == null ? '—' : [String(ic.avgRir), el('small', {}, ' 回')], `目安 ${t.rir[0]}〜${t.rir[1]}回`, rirCls),
   ));
 
+  const look = lookCard(rows);
+  if (look) cards.push(look);
+
   // 改善ポイント
   const items = [];
   for (const r of weak) {
-    const ex = suggestExercises(state, r.muscle);
+    if (soreMuscle(state, r.muscle)) {
+      items.push(el('li', { class: 'warn' }, el('strong', {}, `${MUSCLES[r.muscle]}：週 ${r.sets} セット`), el('p', { class: 'hint' }, '少なめですが、痛い場所に近いので、増やすのは治ってからにしましょう。')));
+      continue;
+    }
+    const ex = suggestExercises(state, r.muscle, 2);
     items.push(el('li', { class: 'bad' },
       el('strong', {}, `${MUSCLES[r.muscle]}：週 ${r.sets} セット`),
       el('p', { class: 'hint' }, `目安は ${r.target.lo}〜${r.target.hi} セット。あと ${round1(r.target.lo - r.sets)} セット以上を目指しましょう。`),
-      ex.length ? el('div', { class: 'try' }, ...ex.map((n) => el('span', {}, n))) : null,
+      ...ex.map(tryRow),
     ));
   }
   for (const r of lowFreq) {
@@ -3328,6 +3478,17 @@ offerBackup().catch(() => {}).then(initAuth).catch(() => {}).finally(() => { if 
   setFocusMode(on);
 }
 restoreTimer();
+// 写真の画面で選んだ「気になる部位」を受け取り、おすすめを出す
+{
+  let look = null;
+  try { look = JSON.parse(localStorage.getItem('will-look') || 'null'); localStorage.removeItem('will-look'); } catch { /* 無視 */ }
+  if (Array.isArray(look)) {
+    state.profile.focus = look.filter((m) => MUSCLES[m]);
+    save();
+    showTab('analysis');
+    $('#look-card')?.scrollIntoView({ block: 'center' });
+  }
+}
 
 // オフラインで使えるようにし、データが消されにくいようにする
 if ('serviceWorker' in navigator) {

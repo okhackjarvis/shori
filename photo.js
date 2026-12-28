@@ -297,3 +297,23 @@ function renderAll() {
   }
   renderAll();
 })();
+
+// ---------- 気になる部位（自分で選ぶ。写真はどこにも送らない） ----------
+{
+  const LOOK = { chest: '胸', back: '背中', shoulders: '肩', biceps: '力こぶ', triceps: '二の腕', quads: '太もも前', hamstrings: '太もも裏', glutes: 'お尻', calves: 'ふくらはぎ', abs: '腹筋' };
+  let focus = [];
+  try { focus = JSON.parse(localStorage.getItem('kintore-v1') || '{}').profile?.focus || []; } catch { /* 無視 */ }
+  $('#look').replaceChildren(...Object.entries(LOOK).map(([key, label]) => {
+    const l = document.createElement('label'), i = document.createElement('input'), t = document.createElement('span');
+    i.type = 'checkbox'; i.value = key; i.checked = focus.includes(key); t.textContent = label;
+    l.className = 'chip';
+    l.append(i, t);
+    return l;
+  }));
+  $('#look-go').addEventListener('click', () => {
+    const list = [...document.querySelectorAll('#look input:checked')].map((i) => i.value);
+    if (!list.length) { alert('部位を1つ選んでください'); return; }
+    localStorage.setItem('will-look', JSON.stringify(list)); // 開いた記録の画面が受け取る
+    location.href = './';
+  });
+}

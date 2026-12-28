@@ -333,8 +333,6 @@ button.ghost { background: transparent; border-color: transparent; }
 .advice li.good { border-left-color: var(--good); color: var(--text); }
 .advice li strong { display: block; font-size: 15px; }
 .advice .hint { margin: 4px 0 0; }
-.advice .try { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
-.advice .try span { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
 
 .notice { border-radius: 14px; padding: 12px 14px; margin: 8px 0; font-size: 14px; }
 .notice p { margin: 2px 0; }
@@ -971,7 +969,7 @@ body, .focus {
 .sorting > li.dragging { transition: none; z-index: 2; background: var(--card-2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
 .sorting .drag { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { .sorting > li { transition: none; } }
-#menu-edit { z-index: 16; }
+#menu-edit, #pain { z-index: 16; }
 #menu-edit .sheet { display: flex; flex-direction: column; height: 82vh; height: 82dvh; }
 #menu-edit .sheet > button { width: 100%; margin-top: 8px; flex: none; }
 #me-delete { color: var(--accent-strong); }
@@ -1064,3 +1062,28 @@ body.focus-open main { visibility: hidden; }
 .restore-list strong { font-size: 14px; }
 .restore-list small { color: var(--muted); font-size: 12px; }
 .restore-list button { width: auto; flex: 0 0 auto; margin: 0; min-height: 44px; padding: 0 14px; font-size: 14px; }
+
+/* 「痛い」と「動きを見る」 */
+.fc-tools { display: flex; gap: 8px; margin: -6px 0; }
+.pain-btn, .how-link, .how-to { width: auto; min-height: 44px; display: inline-flex; align-items: center; padding: 4px 14px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--muted); font-size: 14px; font-weight: 700; text-decoration: none; }
+.pain-btn.on { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-soft); }
+#add-set-form .fc-tools { margin: 12px 0 0; }
+#pain-body { display: flex; flex-direction: column; gap: 8px; }
+#pain-body p { margin: 4px 0; }
+#pain-body > button { width: 100%; min-height: 48px; }
+.pain-parts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.pain-parts button { min-height: 56px; font-size: 18px; font-weight: 800; }
+.try-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.try-row:last-child { border-bottom: 0; }
+.try-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.try-name small, .rest-tag { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.try-row button { width: auto; flex: none; min-height: 44px; padding: 4px 12px; font-size: 14px; font-weight: 700; }
+.try-row .how-to { flex: none; padding: 4px 10px; border: 0; }
+.look { margin-top: 12px; }
+.pain-ask:empty { display: none; }
+.pain-ask { max-width: 520px; width: 100%; margin: 0 auto 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--card); }
+.pain-ask p { margin: 0 0 8px; font-weight: 700; }
+.pain-ask button { flex: 1; min-height: 48px; }
+.pain-ask:not(:empty) ~ .fc-main .fc-tools { display: none; } /* 記録ボタンを画面に残すため */
+.fc-main:has(#fc-drop:not(.hidden)) .fc-tools { display: none; }
+#look-go { margin-top: 14px; }

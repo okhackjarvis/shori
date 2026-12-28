@@ -1,6 +1,8 @@
 // 研究に基づく目安と、記録から自動で計算する分析ロジック。
 // 画面には依存しない純粋な関数だけを置く。
 
+import { PAIN_MUSCLES, painLoad } from './pain.js';
+
 export const MUSCLES = {
   chest: '胸', back: '背中', shoulders: '肩', biceps: '上腕二頭筋', triceps: '上腕三頭筋',
   quads: '太もも前', hamstrings: '太もも裏', glutes: 'お尻', calves: 'ふくらはぎ', abs: '腹筋',
@@ -222,13 +224,66 @@ export function weakPoints(state, endDate = today()) {
   return { rows, weak, over, lowFreq };
 }
 
-// 弱い部位を鍛えられる種目を、器具の条件に合わせて提案する
-export function suggestExercises(state, muscle, n = 3) {
+// ---- 痛みがあるとき ----
+// state.pain    { 種目: { part, since } } … 痛くて休んでいる種目
+// state.painTry { 種目: { part, since } } … 痛みが出ないか、軽い重さで試している種目
+// state.painOk  { 種目: [part] }          … 試して痛みが出なかった種目
+export const soreParts = (state) => [...new Set(Object.values(state.pain || {}).map((p) => p.part))];
+const loadOf = (state, part, name) => ((state.painOk?.[name] || []).includes(part) ? 0 : painLoad(part, name, exerciseMap(state).get(name)?.muscles));
+// 今の痛みに響くかもしれない種目か（この間は、重さも回数も増やさない）
+export function sore(state, name) {
+  if (state.pain?.[name] || state.painTry?.[name]) return true;
+  const ex = exerciseMap(state).get(name);
+  return soreParts(state).some((part) => painLoad(part, name, ex?.muscles) >= 1);
+}
+// 痛い場所のせいで、いまは量を増やさないほうがいい部位か
+export const soreMuscle = (state, muscle) => soreParts(state).some((part) => PAIN_MUSCLES[part].includes(muscle));
+
+// 痛い種目の代わりに試す候補：同じ筋肉を使い、痛い場所の負担が元より軽いものだけ。前に試して痛まなかったものが先
+export function painSubstitutes(state, name, part, exclude = new Set(), n = 2) {
+  const from = exerciseMap(state).get(name);
+  const worked = Object.keys(from?.muscles || {});
+  if (!worked.length) return [];
   const equip = state.profile.equipment || 'gym';
-  // 今の種目リストにある種目だけを提案する
+  const limit = Math.min(2, painLoad(part, name, from.muscles) - 1);
+  const recorded = new Set(Object.values(state.workouts).flatMap(workSets).map((s) => s.exercise));
   return state.exercises
-    .filter((e) => (e.muscles[muscle] || 0) >= 1 && (e.custom || !e.equip || e.equip.includes(equip)))
-    .slice(0, n).map((e) => e.name);
+    .filter((e) => e.name !== name && !exclude.has(e.name) && !state.pain?.[e.name] && worked.includes(primaryMuscle(e))
+      && loadOf(state, part, e.name) <= limit && (e.custom || !e.equip || e.equip.includes(equip)))
+    .map((e) => ({ e, score: ((state.painOk?.[e.name] || []).includes(part) ? 10 : 0) - loadOf(state, part, e.name) * 2
+      + (primaryMuscle(e) === primaryMuscle(from) ? 3 : 0) + (recorded.has(e.name) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score).slice(0, n).map((x) => x.e);
+}
+
+// 痛みがあるときの目標：前回より重くも多くもしない。試している種目は、ふだんの6割の重さから
+function easePlan(state, name, plan) {
+  if (!plan || !sore(state, name)) return plan;
+  const last = plan.last || [];
+  const W = Math.max(...last.map((x) => x.weight));
+  const light = !!(state.painTry?.[name] || state.pain?.[name]);
+  const step = plan.step || 1;
+  const w = light && W > 0 ? Math.max(step, round1(Math.floor((W * 0.6) / step) * step)) : W;
+  const sets = plan.sets.map((x, i) => {
+    const prev = last[i] || last.at(-1);
+    return { weight: Math.min(x.weight, w, light ? w : prev.weight), reps: Math.min(x.reps, prev.reps) };
+  });
+  return { ...plan, sets, eased: true, reason: light ? '痛みが出ないか、軽い重さで試します。少しでも痛ければやめましょう。' : '痛い場所に響くかもしれないので、前回より増やしません。' };
+}
+
+// 弱い部位を鍛えられる種目を、器具の条件に合わせて提案する（痛い場所に響きやすい種目は出さない）
+export function suggestExercises(state, muscle, n = 3, recentLast = false) {
+  const equip = state.profile.equipment || 'gym';
+  const parts = soreParts(state);
+  const from = addDays(today(), -14);
+  const seen = new Map();
+  Object.entries(state.workouts).forEach(([d, sets]) => workSets(sets).forEach((x) => { if (!(seen.get(x.exercise) >= d)) seen.set(x.exercise, d); }));
+  // 記録がある種目を先に（重さが分かる）。種目を変えたいときは、最近やっていないものを先に
+  const rank = (e) => (recentLast ? (seen.get(e.name) >= from ? 2 : 0) : (seen.has(e.name) ? 0 : 1));
+  return state.exercises
+    .filter((e) => (e.muscles[muscle] || 0) >= 1 && (e.custom || !e.equip || e.equip.includes(equip)) && !state.pain?.[e.name]
+      && parts.every((p) => loadOf(state, p, e.name) <= 1))
+    .map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i)
+    .slice(0, n).map((x) => x.e.name);
 }
 
 // 器具が空いていないときなどの代わりの種目。主に鍛える部位が同じものから、
@@ -245,7 +300,7 @@ export function substitutes(state, name, exclude = new Set(), n = 3) {
     return -diff * 2 + (recorded.has(e.name) || state.baseline?.[e.name] ? 1.5 : 0) + (e.type && e.type !== from.type ? 0.5 : 0);
   };
   return state.exercises
-    .filter((e) => e.name !== name && !exclude.has(e.name) && primaryMuscle(e) === muscle && (e.custom || !e.equip || e.equip.includes(equip)))
+    .filter((e) => e.name !== name && !exclude.has(e.name) && !state.pain?.[e.name] && soreParts(state).every((p) => loadOf(state, p, e.name) <= 2) && primaryMuscle(e) === muscle && (e.custom || !e.equip || e.equip.includes(equip)))
     .sort((a, b) => score(b) - score(a)).slice(0, n);
 }
 
@@ -281,6 +336,7 @@ export function stagnation(state, endDate = today()) {
   const names = new Set(Object.values(state.workouts).flat().map((s) => s.exercise));
   for (const name of names) {
     const h = exerciseHistory(state.workouts, name);
+    if (sore(state, name)) continue; // 痛みで抑えているのは、伸び悩みではない
     const recent = h.filter((x) => x.date >= cutoff);
     const before = h.filter((x) => x.date < cutoff);
     if (recent.length < 2 || before.length < 2) continue;
@@ -628,7 +684,10 @@ export function buildMenu(state, date = today()) {
 // 記録がまだない種目は、最初の設定で入れた「最近の重さ×回数」（state.baseline）から始める
 // dayIndex：自分で決めたメニューの何日目か。同じ種目が別の日にもあるとき（胸の日と脚の日のベンチなど）は、
 // 同じ日の前回を使う（同じ日の記録がまだなければ、ほかの日の前回）
-export function setPlan(state, name, date = today(), plannedSets = null, plannedReps = null, dayIndex = null) {
+export function setPlan(state, name, ...rest) {
+  return easePlan(state, name, basePlan(state, name, ...rest));
+}
+function basePlan(state, name, date = today(), plannedSets = null, plannedReps = null, dayIndex = null) {
   const t = targetsFor(state.profile);
   const [lo, hi] = plannedReps || t.reps;
   let h = exerciseHistory(state.workouts, name).filter((x) => x.date < date);
@@ -713,6 +772,7 @@ export function stepFor(name, W, ex = null) {
 //  - 重さは直前から1段階ずつ下げた重さ。近く（±7%）に使ったことのある重さがあれば、そちらを使う（必ずその器具にある重さなので）
 const NO_DROP = /ベンチプレス|スクワット|デッドリフト|チンニング|懸垂|ディップス|ショルダープレス|ミリタリー|オーバーヘッドプレス|ベントオーバー|バーベルロウ|ブルガリアン|ランジ|ライイング|スカルクラッシャー/;
 export function dropFor(state, name, weight) {
+  if (sore(state, name)) return null; // 痛みがあるときは追い込まない
   if (!(weight >= 5) || (NO_DROP.test(name) && !/マシン|スミス/.test(name))) return null;
   const step = stepFor(name, weight, state.exercises.find((e) => e.name === name)) || 1;
   const aim = weight * 0.8;
@@ -734,9 +794,16 @@ export function dropFor(state, name, weight) {
 // dir：増えた 'up' / 落ちた 'down' / 同じ 'same'。1セット目は前回の同じセット、2セット目からは今日のひとつ前と比べる
 // todaySets：今日の本番セット（古い順）。左右別は、軽いほう・少ないほうで考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
+  const adj = baseAdjust(state, plan, todaySets, repRange);
+  if (!adj || !plan.eased) return adj;
+  const now = todaySets.at(-1);
+  return { ...adj, dir: 'same', note: '痛みがあるので、増やしません。痛ければここでやめましょう。',
+    sets: adj.sets.map((x, i) => ({ ...x, weight: Math.min(x.weight, now.weight), reps: Math.min(x.reps, now.reps, plan.sets[i]?.reps ?? now.reps) })) };
+}
+function baseAdjust(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
   // 左右別の種目で右だけ終えたところ（左がまだ）は、右を始める前の見直しのまま（左は右と同じ重さでやる）
-  if (todaySets.at(-1).side === '右') return adjustPlan(state, plan, todaySets.slice(0, -1), repRange);
+  if (todaySets.at(-1).side === '右') return baseAdjust(state, plan, todaySets.slice(0, -1), repRange);
   const t = targetsFor(state.profile);
   const done = todaySets.filter((x) => x.side !== '右').length;
   if (done >= plan.sets.length) return null;
@@ -836,6 +903,7 @@ export function renameExercise(data, from, to) {
     ['seen', 'gone'].forEach((k) => { if (d?.[k]) d[k] = d[k].map((n) => (n === from ? to : n)); });
   });
   Object.entries(m.pins || {}).forEach(([k, n]) => { if (n === from) m.pins[k] = to; });
+  ['pain', 'painTry', 'painOk'].forEach((k) => { if (data[k]?.[from]) { data[k][to] ||= data[k][from]; delete data[k][from]; } });
   if (data.exNotes?.[from]) { data.exNotes[to] = [data.exNotes[to], data.exNotes[from]].filter(Boolean).join('\n'); delete data.exNotes[from]; }
   if (data.baseline?.[from]) { data.baseline[to] ||= data.baseline[from]; delete data.baseline[from]; }
   if (Array.isArray(data.exercises)) {

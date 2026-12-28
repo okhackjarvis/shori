@@ -47,6 +47,7 @@
 
       <div class="log-grid">
       <div class="log-main">
+      <div class="pain-ask" role="status"></div>
       <div id="menu-card" class="card menu-card hidden"></div>
 
       <form id="add-set-form" class="card" novalidate>
@@ -119,6 +120,7 @@
 
         <button type="submit" class="primary big-btn">記録して休憩スタート</button>
 
+        <div class="fc-tools"><button type="button" class="pain-btn">痛い</button><a class="how-link" target="_blank" rel="noopener noreferrer">動きを見る</a></div>
         <details id="tips" class="tips hidden">
           <summary>気をつけること</summary>
           <ul id="tips-list"></ul>
@@ -515,11 +517,13 @@
 
   <!-- トレーニング中の画面：今のセットだけを大きく出す -->
   <div id="focus" class="focus hidden" role="region" aria-labelledby="fc-name">
+    <div class="pain-ask" role="status"></div>
     <div class="fc-main">
       <div class="fc-head">
         <h2 id="fc-name" class="fc-name"></h2>
         <span id="fc-setno" class="fc-setno"></span>
       </div>
+      <div class="fc-tools"><button type="button" class="pain-btn">痛い</button><a class="how-link" target="_blank" rel="noopener noreferrer">動きを見る</a></div>
       <div id="fc-timer" class="fc-timer hidden">
         <button type="button" id="fc-dial" class="fc-dial" aria-label="休憩タイマー（押すと一時停止・再開）">
           <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="fc-ring-bg" cx="60" cy="60" r="52"></circle><circle class="fc-ring" id="fc-ring" cx="60" cy="60" r="52"></circle></svg>
@@ -578,6 +582,16 @@
         <button type="button" id="me-delete">この種目を消す</button>
       </div>
       <button type="button" id="me-reset">元のメニューに戻す</button>
+    </div>
+  </div>
+  <!-- 「痛い」を押したとき -->
+  <div id="pain" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pain-title">
+    <div class="sheet">
+      <div class="me-head">
+        <h2 id="pain-title" tabindex="-1"></h2>
+        <button type="button" id="pain-close" class="icon-btn" aria-label="閉じる"><i data-icon="x" class="icon"></i></button>
+      </div>
+      <div id="pain-body"></div>
     </div>
   </div>
   <div id="edit-toast" class="edit-toast hidden" role="status" aria-live="polite"></div>
