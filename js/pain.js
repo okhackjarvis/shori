@@ -12,7 +12,8 @@ export function painLoad(part, name, muscles = {}) {
   if (part === 'shoulder') {
     if (/リア|フェイスプル/.test(name)) return 1;
     if (/ディップス|アップライト|オーバーヘッド|フレンチ|プルオーバー|チンニング|チンアップ|懸垂|ミリタリー/.test(name)) return 3;
-    if (/ショルダープレス|ベンチ|サイベックス/.test(name)) return 3;
+    // 胸や肩で「押す」種目どうしは、代わりに出さない（押すと痛いことが多いため）
+    if (/ショルダープレス|ベンチ|サイベックス|腕立て/.test(name) || (/プレス|スミス/.test(name) && !leg) || ((m('chest') >= 1 || m('shoulders') >= 1) && m('triceps') > 0)) return 3;
     if (m('shoulders') >= 1 || m('chest') >= 1 || /ラットプル|プルダウン|ライイング|スカルクラッシャー/.test(name)) return 2;
     if (/デッドリフト|ルーマニアン|スクワット/.test(name) && !/マシン|V/.test(name)) return 1;
     return m('back') >= 1 || m('shoulders') > 0 ? 1 : 0;
