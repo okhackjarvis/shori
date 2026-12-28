@@ -1418,12 +1418,16 @@ $('#dial-ring').style.strokeDasharray = DIAL_C;
 const fmtSec = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 // 音：一度タップすると使えるようになる（iPhone は無音を一度鳴らす）
+// 「音をオンにしますか」とは聞かない。戻ってきたときに自動で再開を試し、だめなら次に画面のどこかを触ったときに直す
+let audioStale = false; // アプリを離れたあと、音が止まったままか
 function ensureAudio() {
+  if (audio && audioStale && audio.state !== 'running') { audio.close().catch(() => {}); audio = null; } // 止まったままの音は作り直す（iPhone 対策）
+  audioStale = false;
   if (!audio) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) { try { audio = new AC(); } catch { audio = null; } }
   }
-  if (audio && audio.state !== 'running') audio.resume().then(updateSoundState, updateSoundState);
+  if (audio && audio.state !== 'running') audio.resume().catch(() => {});
   if (audio && customGo.blob && !customGo.buffer) customBuffer(); // 選んだ音を先に読み込んでおく
   if (audio) {
     try {
@@ -1431,13 +1435,8 @@ function ensureAudio() {
       src.buffer = b; src.connect(audio.destination); src.start(0);
     } catch { /* 無視 */ }
   }
-  updateSoundState();
 }
 function soundReady() { return !!audio && audio.state === 'running'; }
-function updateSoundState() {
-  $('#sound-off').classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
-  $('#fc-t-sound')?.classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
-}
 ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (state.settings.sound) ensureAudio(); }, { passive: true }));
 
 // ---- トレーニング向けの音（WebAudio で作る。音の素材ファイルは使わない） ----
@@ -1728,7 +1727,6 @@ function renderTimer() {
   $('#timer-toggle').textContent = T.running ? '一時停止' : finished ? 'もう一度' : '再開';
   document.title = T.running ? `${fmtSec(T.remaining)} WILL` : 'WILL | 科学で鍛える筋トレ記録';
   box.classList.remove('hidden');
-  updateSoundState();
   renderFocusTimer();
 }
 
@@ -1798,7 +1796,6 @@ function stopTimer() {
   clearInterval(T.tick);
   releaseWake();
   $('#timer').classList.add('hidden');
-  $('#sound-off').classList.add('hidden');
   document.title = 'WILL | 科学で鍛える筋トレ記録';
   saveTimer();
   renderFocusTimer();
@@ -2088,7 +2085,6 @@ function renderFocusTimer() {
   const ring = $('#fc-ring');
   ring.style.strokeDasharray = FC_C;
   ring.style.strokeDashoffset = FC_C * (1 - frac);
-  $('#fc-t-sound').classList.toggle('hidden', !(T.running && state.settings.sound && !soundReady()));
 }
 
 document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click', () => {
@@ -2114,7 +2110,6 @@ $('#fc-dial').addEventListener('click', () => {
 $('#fc-t-minus').addEventListener('click', () => adjustTimer(-15));
 $('#fc-t-plus').addEventListener('click', () => adjustTimer(15));
 $('#fc-t-close').addEventListener('click', stopTimer);
-$('#fc-t-sound').addEventListener('click', () => { ensureAudio(); renderFocusTimer(); });
 $('#fc-copy').addEventListener('click', () => copyToday());
 
 $('#timer-toggle').addEventListener('click', () => (T.running ? pauseTimer() : startTimer()));
@@ -2122,7 +2117,6 @@ $('#timer-plus').addEventListener('click', () => adjustTimer(15));
 $('#timer-minus').addEventListener('click', () => adjustTimer(-15));
 $('#timer-stop').addEventListener('click', stopTimer);
 $('#dial').addEventListener('click', () => { if (!T.running && T.remaining <= 0) stopTimer(); });
-$('#sound-off').addEventListener('click', ensureAudio);
 // 設定：音を試す（残り20秒 → 3・2・1 → 終了の順に鳴らす）
 $('#sound-test').addEventListener('click', () => {
   ensureAudio();
@@ -2131,16 +2125,14 @@ $('#sound-test').addEventListener('click', () => {
   [3, 2, 1].forEach((n, i) => setTimeout(() => soundTick(n), 1800 + i * 1000));
   setTimeout(playGo, 4800);
 });
-$('#sound-gate').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ensureAudio(); $('#sound-gate').classList.add('hidden'); });
 
-// アプリに戻ってきたとき：時間を合わせ直し、音がオフなら「タップして音をオン」を出す
+// アプリに戻ってきたとき：時間を合わせ直し、音も何も聞かずに再開する
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    if (T.running) { requestWake(); timerLoop(); }
-    setTimeout(() => {
-      if (T.running && state.settings.sound && !soundReady()) $('#sound-gate').classList.remove('hidden');
-    }, 300);
-  }
+  if (document.visibilityState !== 'visible') return;
+  if (T.running) { requestWake(); timerLoop(); }
+  if (!audio || !state.settings.sound || soundReady()) return;
+  audio.resume().catch(() => {});
+  setTimeout(() => { audioStale = !!audio && !soundReady(); }, 300);
 });
 
 // ---------- 続けている日数・メモ ----------

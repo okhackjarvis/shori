@@ -741,14 +741,6 @@ button.primary:hover { background: linear-gradient(180deg, #FF2A40, #C8102E); }
 .timer-controls button { font-family: var(--font-num); font-size: 18px; }
 .timer-controls .primary { font-family: var(--font); font-size: 16px; }
 .timer-card #timer-stop { margin-top: 8px; color: var(--muted); }
-.sound-off { margin-top: 8px; background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); font-size: 14px; }
-.sound-gate {
-  position: fixed; inset: 0; z-index: 30; border: 0; border-radius: 0; width: 100%;
-  background: rgba(10, 10, 11, 0.92); flex-direction: column; gap: 10px; padding: 24px 16px; text-align: center; color: #fff;
-}
-.sound-gate .sg-icon { font-size: 56px; line-height: 1; }
-.sound-gate .sg-title { font-size: 24px; font-weight: 900; color: var(--accent-strong); }
-.sound-gate .sg-sub { font-size: 13px; color: var(--muted); max-width: 22em; }
 @media (prefers-reduced-motion: reduce) {
   .dial.finished .dial-time, .dial.finished .dial-fg, .timer-banner { animation-duration: 2s; }
   .dial-fg { transition: none; }
@@ -918,7 +910,6 @@ body, .focus {
 .fc-t-ctrl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .fc-t-ctrl button { min-height: 44px; font-family: var(--font-num); font-size: 16px; }
 .fc-t-close { min-height: 36px; font-size: 13px; color: var(--muted); background: none; border: 0; }
-.fc-t-sound { min-height: 40px; font-size: 13px; background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
 .fc-timer.paused .fc-t-time { color: var(--muted); }
 .fc-timer.finished { border-color: var(--accent); background: var(--accent-soft); }
 .fc-timer.finished .fc-t-time, .fc-timer.finished .fc-t-state { color: var(--accent-strong); animation: blink 0.8s step-end infinite; }
