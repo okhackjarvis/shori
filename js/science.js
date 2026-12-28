@@ -709,11 +709,12 @@ export function stepFor(name, W, ex = null) {
 }
 
 // セット中の調整：今日終えたセットの結果から、残りのセットの重さと回数を見直す
-//  - 目標の回数（範囲の上限）を超えたら、次のセットから1段階上げる
-//  - 重さか回数が落ちたら、次のセットは落ちたところに合わせる（疲れているのに目標が上がらないように）。
-//    前のほうのセットで目標を超えていても、直前のセットを優先する
-//  - 予定より重い重さに上げていたら、その重さのまま続ける
-// hold：落ちたので上げない、の印。todaySets：今日の本番セット（古い順）。左右別は、できた回数の少ない方で考える
+// 次のセットは、いつも「今日の直前のセット」に合わせる（増えたら増えたほう、落ちたら落ちたほう）
+//  - 目標の回数（範囲の上限）を超えたら、直前の重さから1段階上げる（自重の種目は、できた回数を目安にする）
+//  - 目標ちょうどなら、直前の重さのまま目標の回数
+//  - 目標より少なければ、直前と同じ重さ・同じ回数
+// dir：増えた 'up' / 落ちた 'down' / 同じ 'same'。1セット目は前回の同じセット、2セット目からは今日のひとつ前と比べる
+// todaySets：今日の本番セット（古い順）。左右別は、軽いほう・少ないほうで考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
   // 左右別の種目で右だけ終えたところ（左がまだ）は、右を始める前の見直しのまま（左は右と同じ重さでやる）
@@ -723,24 +724,32 @@ export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (done >= plan.sets.length) return null;
   const next = plan.sets[done];
   const prev = plan.sets[done - 1] || next;
-  const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
-  // 左右で重さや回数が違うときは、軽いほう・少ないほうに合わせる
-  const last = { weight: Math.min(...lastPair.map((x) => x.weight)), reps: Math.min(...lastPair.map((x) => x.reps)) };
+  const sideMin = (list) => ({ weight: Math.min(...list.map((x) => x.weight)), reps: Math.min(...list.map((x) => x.reps)) });
+  const size = todaySets.at(-1).side === '左' ? 2 : 1;
+  const last = sideMin(todaySets.slice(-size));
+  const before = todaySets.slice(-size * 2, -size);
+  const ref = before.length ? sideMin(before) : plan.last?.[done - 1];
+  const power = (x) => (x.weight ? e1rm(x.weight, x.reps) : x.reps);
+  const diff = ref ? power(last) - power(ref) : 0;
+  const dir = diff > 0.05 ? 'up' : diff < -0.05 ? 'down' : 'same';
   const lastTxt = `${last.weight === 0 ? '自重' : `${last.weight}kg`}×${last.reps}回`;
-  const result = (weight, reps, why, hold = false) => ({
-    sets: plan.sets.map((s, i) => (i < done ? s : { weight, reps })), hold, note: `${done}セット目（${lastTxt}）の結果から：${why}`,
+  const result = (weight, reps, why, d = dir) => ({
+    sets: plan.sets.map((x, i) => (i < done ? x : { weight, reps })), dir: d, note: `${done}セット目（${lastTxt}）の結果から：${why}`,
   });
   // 予定で重さを下げるセット（トップセットのあとのバックオフ）は予定どおり。ただし、直前より重くはしない
   if (next.weight < prev.weight) {
-    return last.weight < next.weight ? result(last.weight, next.reps, `${last.weight}kg のまま続けましょう。`, true) : null;
+    return last.weight < next.weight ? result(last.weight, next.reps, `${last.weight}kg のまま続けましょう。`, 'down') : null;
   }
   const hi = prev.reps || (repRange || t.reps)[1];
   const step = plan.step || 0;
-  if (last.reps < hi) return result(last.weight, last.reps, '落ちてきたので、次は同じ重さ・同じ回数を目安にしましょう。', true);
-  if (last.weight < prev.weight) return result(last.weight, hi, `${last.weight}kg のまま続けましょう。`, true);
-  if (step && last.reps > hi) return result(round1(last.weight + step), hi, `目標の${hi}回を超えたので、+${step}kg 上げましょう。`);
-  if (last.weight > next.weight) return result(last.weight, hi, `上げた ${last.weight}kg のまま続けましょう。`);
-  return null; // 予定どおり
+  if (last.reps > hi) {
+    return step && last.weight
+      ? result(round1(last.weight + step), hi, `目標の${hi}回を超えたので、+${step}kg 上げましょう。`, 'up')
+      : result(last.weight, last.reps, `目標の${hi}回を超えたので、次も${last.reps}回を目安にしましょう。`, 'up');
+  }
+  if (last.reps === hi) return last.weight === next.weight ? null : result(last.weight, hi, `${last.weight}kg のまま続けましょう。`);
+  const same = '次は同じ重さ・同じ回数を目安にしましょう。';
+  return result(last.weight, last.reps, { up: '増えたので、', down: '落ちてきたので、', same: '' }[dir] + same);
 }
 
 // 種目ごとの休憩時間：重さを扱う種目は長め、1つの筋肉だけの種目は短め
@@ -762,4 +771,63 @@ export function restFor(state, name) {
   if (!ex) return base;
   const compound = Object.values(ex.muscles || {}).filter((v) => v > 0).length >= 2;
   return compound ? r15(base * (ex.level === 2 ? 1.5 : 1.25)) : r15(base * 0.75);
+}
+
+// ---------- 名前の書き方だけが違う同じ種目 ----------
+// 「ナローラットプルダウン」と「ラットプルダウン（ナロー）」のように、語の順番・かっこ・空白・「ダウン」の有無だけが違うものを同じとみなす
+export const nameKey = (name) => [...String(name).normalize('NFKC').toLowerCase()
+  .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+  .replace(/ダウン|[\s()（）・･\-]/g, '')].sort().join('');
+
+// 記録・メニュー・種目リストに出てくる名前から、同じ種目らしい組を1つ返す。{ from: 消す名前, to: 残す名前, key }
+// 残すのは、メニューに入っているほう。どちらも同じなら、記録が多いほう
+export function sameExercise(state) {
+  const count = new Map();
+  Object.values(state.workouts).flat().forEach((s) => count.set(s.exercise, (count.get(s.exercise) || 0) + 1));
+  const inMenu = new Set((state.menu?.custom || []).flatMap((d) => (d.items || []).map((it) => it.exercise)));
+  const groups = new Map();
+  new Set([...count.keys(), ...inMenu, ...state.exercises.map((e) => e.name)]).forEach((n) => {
+    if (!n) return;
+    const k = nameKey(n);
+    groups.set(k, [...(groups.get(k) || []), n]);
+  });
+  for (const [key, names] of groups) {
+    // 記録もメニューもない名前どうしは、困らないので聞かない
+    if (names.length < 2 || (state.notSame || []).includes(key) || names.filter((n) => count.has(n) || inMenu.has(n)).length < 2) continue;
+    const [to, from] = [...names].sort((a, b) => inMenu.has(b) - inMenu.has(a) || (count.get(b) || 0) - (count.get(a) || 0));
+    return { from, to, key };
+  }
+  return null;
+}
+
+// data（state、またはトレーナーから届いたデータ）の中の種目名 from を、すべて to に変える
+export function renameExercise(data, from, to) {
+  const fix = (list) => {
+    const out = [];
+    (list || []).forEach((it) => {
+      const x = it.exercise === from ? { ...it, exercise: to } : it;
+      if (x.exercise !== to || !out.some((y) => y.exercise === to)) out.push(x); // 同じ日に両方あったら1つにする
+    });
+    return out;
+  };
+  Object.values(data.workouts || {}).forEach((sets) => { if (Array.isArray(sets)) sets.forEach((s) => { if (s.exercise === from) s.exercise = to; }); });
+  const m = data.menu || {};
+  (m.custom || []).forEach((d) => { d.items = fix(d.items); });
+  [...Object.values(m.extras || {}), ...Object.values(m.edits || {})].forEach((d) => {
+    if (d?.items) d.items = fix(d.items);
+    ['seen', 'gone'].forEach((k) => { if (d?.[k]) d[k] = d[k].map((n) => (n === from ? to : n)); });
+  });
+  Object.entries(m.pins || {}).forEach(([k, n]) => { if (n === from) m.pins[k] = to; });
+  if (data.exNotes?.[from]) { data.exNotes[to] = [data.exNotes[to], data.exNotes[from]].filter(Boolean).join('\n'); delete data.exNotes[from]; }
+  if (data.baseline?.[from]) { data.baseline[to] ||= data.baseline[from]; delete data.baseline[from]; }
+  if (Array.isArray(data.exercises)) {
+    const a = data.exercises.find((e) => e.name === from), b = data.exercises.find((e) => e.name === to);
+    if (a && b) {
+      // 残すほうに足りない情報（部位・重さの刻み・左右別）を補う
+      const muscles = Object.keys(b.muscles || {}).length ? b.muscles : a.muscles || {};
+      Object.assign(b, { ...a, ...b, name: to, muscles });
+      data.exercises = data.exercises.filter((e) => e !== a);
+    } else if (a) a.name = to;
+  }
+  return data;
 }

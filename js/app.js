@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -72,6 +72,8 @@ function normalize(s) {
     settings: { sound: true, vibe: true, warn: true, warmup: true, ...obj(s.settings), rest },
     notes: obj(s.notes),
     exNotes: obj(s.exNotes),
+    aliases: obj(s.aliases), // まとめた種目 { 前の名前: 残した名前 }
+    notSame: Array.isArray(s.notSame) ? s.notSame : [], // 「別の種目」と答えた組
     menu: { enabled: true, split: 'auto', style: 'auto', size: null, pins: {}, custom: [], overrides: {}, edits: {}, ...obj(s.menu) },
     catalog: CATALOG,
     // updatedAt：最後に変更した時刻 / syncedAt：最後にクラウドへ送った時刻 / ownerId：この端末の記録の持ち主
@@ -569,6 +571,34 @@ function showToast(text, ...actions) {
   toastTimer = setTimeout(hideToast, 10000);
 }
 
+// 名前の書き方だけが違う同じ種目が見つかったら、まとめるかを聞く（答えるまで出しておく）
+function askSameExercise() {
+  const hit = $('#edit-toast').classList.contains('hidden') && state.profile.onboarded && sameExercise(state);
+  if (!hit) return;
+  const { from, to, key } = hit;
+  showToast(`「${from}」と「${to}」は同じ種目ですか？`,
+    ['別の種目', () => { state.notSame = [...state.notSame, key]; save(); askSameExercise(); }],
+    ['同じ。まとめる', () => {
+      const before = JSON.stringify(state);
+      renameExercise(state, from, to);
+      // 前にまとめた名前も、今回残した名前につなぐ
+      Object.keys(state.aliases).forEach((k) => { if (state.aliases[k] === from) state.aliases[k] = to; });
+      state.aliases[from] = to;
+      if ($('#exercise-select').value === from) { $('#exercise-select').value = to; combo.input.value = to; }
+      save();
+      refreshAll();
+      showToast(`「${to}」にまとめました`, ['元に戻す', () => {
+        const sync = state.sync;
+        state = normalize(JSON.parse(before));
+        state.sync = sync;
+        state.notSame = [...state.notSame, key];
+        save();
+        refreshAll();
+      }]);
+    }]);
+  clearTimeout(toastTimer);
+}
+
 // その日の種目を items にする。op は何をしたか（「次回からも」を押したとき、同じことだけを元のメニューにも行う）
 function editMenu(items, text, op) {
   const m = currentMenu();
@@ -935,11 +965,13 @@ function renderSuggestion({ keepInputs = false } = {}) {
     const cur = plan.sets[ci];
     gradeRef = { prev: plan.last?.[ci] || null, goal: cur };
     if (!keepInputs || done < plan.sets.length) {
-      $('#weight').value = cur.weight;
-      // 回数の欄には前回の同じセットの回数を入れておく（前回になければ今日の直前のセット、それもなければ目標の回数）
-      // 今日のセットで落ちてきたら、前回の回数より落ちたほうに合わせる
-      const prevReps = plan.last?.[ci]?.reps;
-      $('#reps').value = adj?.hold ? Math.min(prevReps ?? cur.reps, cur.reps) : prevReps ?? todaySets.at(-1)?.reps ?? cur.reps;
+      // 右を終えて左をやるところ：右でやった重さと回数をそのまま入れる
+      const lastSet = todaySets.at(-1);
+      const right = lastSet?.side === '右' ? lastSet : null;
+      $('#weight').value = right?.weight ?? cur.weight;
+      // 1セット目と、予定で重さを下げるセットは前回の同じセットの回数。2セット目からは、今日の直前のセットに合わせた回数
+      const follow = adj || (lastSet && lastSet.weight === cur.weight);
+      $('#reps').value = right?.reps ?? (follow ? cur.reps : plan.last?.[ci]?.reps ?? cur.reps);
     }
     const lastTxt = plan.last.map((x) => `${x.weight === 0 ? '自重' : x.weight}×${x.reps}${Number.isFinite(x.rir) ? `(余力${x.rir})` : ''}`).join('、');
     box.replaceChildren(
@@ -1873,7 +1905,7 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
-    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, adj.hold ? '落ちてきたので、目標を上げていません' : '前のセットに合わせて調整しました')] : []),
+    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: '直前のセットに合わせています' }[adj.dir])] : []),
   );
 
   // アップ（ふだんの画面に出ているときだけ）
@@ -2985,6 +3017,8 @@ async function decodeMerge(text) {
 async function applyMerge(text) {
   let data;
   try { data = await decodeMerge(text); } catch { alert('リンクの記録を読み込めませんでした'); return; }
+  // 前にまとめた種目は、残した名前に直してから取り込む
+  Object.entries(state.aliases).forEach(([from, to]) => renameExercise(data, from, to));
   // 同じ日の記録があるときは、まだ入っていないセットだけを足す（種目・重さ・回数・左右・アップが同じものは同じセットとみなす）
   const key = (x) => [x.exercise, x.weight, x.reps, x.side || '', x.warmup ? 1 : 0].join('|');
   const days = Object.entries(data.workouts || {}).filter(([, sets]) => Array.isArray(sets)).map(([d, sets]) => {
@@ -3035,6 +3069,7 @@ function refreshAll() {
   renderLog();
   const active = document.querySelector('.tabbar button.on')?.dataset.tab;
   renderers[active]?.();
+  askSameExercise();
 }
 
 hydrateIcons();
