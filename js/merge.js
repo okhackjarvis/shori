@@ -1,7 +1,7 @@
 // 2つの端末の記録を、セット単位で合わせる（片方で全部を上書きすると、もう片方で記録したセットが消えるため）
 const keyOf = (s) => JSON.stringify(Object.keys(s).sort().map((k) => [k, s[k]]));
 // a にあって b にないセット（同じ内容のセットは数で比べる）
-function minus(a, b) {
+export function minus(a, b) {
   const have = new Map();
   (b || []).forEach((s) => have.set(keyOf(s), (have.get(keyOf(s)) || 0) + 1));
   return (a || []).filter((s) => { const k = keyOf(s), n = have.get(k) || 0; if (n) have.set(k, n - 1); return !n; });

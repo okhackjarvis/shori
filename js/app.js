@@ -5,6 +5,7 @@ import {
   e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems,
 } from './science.js';
 import { mergeWorkouts } from './merge.js';
+import { backupDay, clearBackups, listBackups, lostSets } from './backup.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
 import { tipsFor } from './tips.js';
@@ -95,6 +96,39 @@ function writeLocal() {
   } catch (e) {
     alert('保存できませんでした。ブラウザの設定を確認してください。');
   }
+  trackLost();
+}
+
+// 保存のたびに前の記録と比べ、なくなったセットを「なくなったセット」に残す。
+// 消す操作ごとに書くのではなく、ここで全部見張る（不具合で消えたものも拾えるように）
+const LOST_KEY = 'will-lost';
+const LOST_DAYS = 60, LOST_MAX = 300;
+let tracked = '{}'; // 前に保存したときの記録
+let lostWhy = 'この端末で消した';
+let backedUp = null; // 今日の控えを残したか
+const readLost = () => { try { const v = JSON.parse(localStorage.getItem(LOST_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const writeLost = (list) => { try { localStorage.setItem(LOST_KEY, JSON.stringify(list.slice(0, LOST_MAX))); } catch { /* 無視 */ } };
+function trackLost() {
+  const now = JSON.stringify(state.workouts);
+  if (now !== tracked) {
+    const gone = lostSets(JSON.parse(tracked), state.workouts);
+    tracked = now;
+    if (gone.length) writeLost([...gone.map((x) => ({ ...x, at: Date.now(), why: lostWhy })), ...readLost().filter((x) => x.at > Date.now() - LOST_DAYS * 86400000)]);
+  }
+  keepBackup();
+}
+function keepBackup() {
+  if (backedUp === today() || !Object.keys(state.workouts).length) return;
+  const day = backedUp = today();
+  backupDay(day, state).catch(() => { backedUp = null; });
+}
+// 名前をまとめたときなど、消えたのではない変更
+function untracked(fn) { fn(); tracked = JSON.stringify(state.workouts); }
+// ログアウトなどで端末の記録を消すときは、控えも残さない
+function forgetCopies() {
+  tracked = '{}';
+  try { localStorage.removeItem(LOST_KEY); } catch { /* 無視 */ }
+  return clearBackups().catch(() => {});
 }
 
 // 端末に保存し、ログインしていればクラウドにも送る
@@ -105,6 +139,9 @@ function save() {
 }
 
 let state = loadState();
+tracked = JSON.stringify(state.workouts);
+const startedEmpty = !Object.keys(state.workouts).length;
+keepBackup();
 
 // ---------- ユーティリティ ----------
 const $ = (sel) => document.querySelector(sel);
@@ -593,7 +630,8 @@ function askSameExercise() {
     ['別の種目', () => { state.notSame = [...state.notSame, key]; save(); askSameExercise(); }],
     ['同じ。まとめる', () => {
       const before = JSON.stringify(state);
-      renameExercise(state, from, to);
+      untracked(() => renameExercise(state, from, to));
+      const merged = JSON.parse(JSON.stringify(state.workouts));
       // 前にまとめた名前も、今回残した名前につなぐ
       Object.keys(state.aliases).forEach((k) => { if (state.aliases[k] === from) state.aliases[k] = to; });
       state.aliases[from] = to;
@@ -602,7 +640,9 @@ function askSameExercise() {
       refreshAll();
       showToast(`「${to}」にまとめました`, ['元に戻す', () => {
         const sync = state.sync;
-        state = normalize(JSON.parse(before));
+        // まとめたあとに記録したセットは残す
+        const now = state.workouts;
+        untracked(() => { state = normalize(JSON.parse(before)); state.workouts = mergeWorkouts(merged, now, state.workouts); });
         state.sync = sync;
         state.notSame = [...state.notSame, key];
         save();
@@ -1249,11 +1289,12 @@ function showScore(date) {
   celebrateTimer = setTimeout(close, 8000);
 }
 
-function deleteSet(date, index) {
-  state.workouts[date].splice(index, 1);
+function deleteSet(date, index, ask = false) {
+  const [set] = state.workouts[date].splice(index, 1);
   if (!state.workouts[date].length) delete state.workouts[date];
   save();
   renderLog({ keepInputs: true });
+  if (ask) showToast(`${setText(set)} を消しました`, ['元に戻す', () => { restoreSets([{ date, set }], index); }]);
 }
 
 function groupByExercise(sets) {
@@ -1294,7 +1335,7 @@ function renderLog({ keepInputs = false } = {}) {
             el('span', { class: 'main' }, ...weightNodes(s.weight), ` × ${s.reps}`, el('small', {}, ' 回'),
               s.warmup ? el('small', { class: 'tag' }, 'アップ') : null, s.drop ? el('small', { class: 'tag' }, 'ドロップ') : null, s.side ? el('small', { class: 'tag' }, s.side) : null),
             Number.isFinite(s.rir) ? el('span', { class: 'rir' }, `余力${s.rir}`) : el('span'),
-            el('button', { class: 'del', type: 'button', 'aria-label': `${n + 1}セット目を削除`, onclick: () => deleteSet(date, s.index) }, '×'),
+            el('button', { class: 'del', type: 'button', 'aria-label': `${n + 1}セット目を削除`, onclick: () => deleteSet(date, s.index, true) }, '×'),
           ),
         )),
       ),
@@ -2721,7 +2762,7 @@ $('#mn-style').addEventListener('change', (e) => { state.menu.style = e.target.v
 $('#mn-size').addEventListener('change', (e) => { state.menu.size = Number(e.target.value) || null; dropMenuEdit(today()); save(); renderMenu(); });
 $('#mn-reset-pins').addEventListener('click', () => { state.menu.pins = {}; save(); renderMenuSettings(); renderMenu(); });
 
-renderers.settings = () => { renderSettings(); renderMenuSettings(); renderTimerSettings(); renderAccount(); };
+renderers.settings = () => { renderSettings(); renderMenuSettings(); renderTimerSettings(); renderAccount(); renderRestore(); };
 
 $('#profile-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -2837,7 +2878,12 @@ function absorb(remote) {
   state.sync = { ...sync, ownerId: user.id, syncedAt: Date.now(),
     updatedAt: same && remote.updatedAt >= mine ? remote.updatedAt : Math.max(Date.now(), mine, remote.updatedAt + 1) };
   setBase(remote.updatedAt, remote.data.workouts);
+  const lostBefore = readLost().length;
+  lostWhy = '別の端末で消した';
   writeLocal();
+  lostWhy = 'この端末で消した';
+  const gone = readLost().length - lostBefore;
+  if (gone > 0) showToast(`別の端末で消えたセットが${gone}件あります`, ['見る', openRestore]);
   if (strip(state) === before) return;
   // 取り込んでも、選んでいた種目と、入力中の重さ・回数は変えない
   const [name, weight, reps] = ['#exercise-select', '#weight', '#reps'].map((id) => $(id).value);
@@ -2882,6 +2928,68 @@ function replaceWithCloud(remote) {
   state = normalize(remote.data);
   state.sync = { ownerId: user.id, updatedAt: remote.updatedAt, syncedAt: Date.now() };
   setBase(remote.updatedAt, remote.data.workouts);
+  writeLocal();
+  refreshAll();
+}
+
+// ---------- 消えた記録を戻す ----------
+const setText = (s) => `${s.exercise} ${s.side || ''}${weightText(s.weight)}×${s.reps}回${s.warmup ? '（アップ）' : s.drop ? '（ドロップ）' : ''}`;
+// 足すだけで、今ある記録は消さない・上書きしない
+function restoreSets(list, index = null) {
+  const lost = readLost();
+  list.forEach(({ date, set }) => {
+    const i = lost.findIndex((x) => x.date === date && JSON.stringify(x.set) === JSON.stringify(set));
+    if (i >= 0) lost.splice(i, 1);
+    const sets = (state.workouts[date] ||= []);
+    sets.splice(index ?? sets.length, 0, { ...set, exercise: state.aliases[set.exercise] || set.exercise });
+  });
+  writeLost(lost);
+  save();
+  renderLog({ keepInputs: true });
+  renderRestore();
+}
+// 控えにあって、今はないセット
+function missingFrom(b) {
+  const data = normalize(JSON.parse(JSON.stringify(b.data)));
+  Object.entries(state.aliases).forEach(([from, to]) => renameExercise(data, from, to));
+  return lostSets(data.workouts, state.workouts);
+}
+function openRestore() { showTab('settings'); $('#restore-card').scrollIntoView({ block: 'start' }); }
+async function renderRestore() {
+  const time = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const md = (iso) => iso.slice(5).replace('-', '/');
+  const row = (main, sub, ...btns) => el('li', {}, el('div', {}, el('strong', {}, main), el('small', {}, sub)), ...btns);
+  const lost = readLost();
+  $('#lost-list').replaceChildren(...(lost.length
+    ? lost.slice(0, 30).map((x) => row(`${md(x.date)}　${setText(x.set)}`, `${time(x.at)} ${x.why}`,
+      el('button', { type: 'button', onclick: () => restoreSets([x]) }, '戻す')))
+    : [el('li', { class: 'hint' }, 'なくなったセットはありません')]));
+  let days = [];
+  try { days = await listBackups(); } catch { /* 使えない端末では空のまま */ }
+  $('#backup-list').replaceChildren(...(days.length ? days.map((b) => {
+    const miss = missingFrom(b);
+    const menu = JSON.stringify(b.data.menu?.custom || []) !== JSON.stringify(state.menu.custom || []) && b.data.menu?.custom?.length;
+    return row(`${md(b.day)} の控え`, `${Object.keys(b.data.workouts).length}日分の記録・${miss.length ? `今はないセットが${miss.length}件` : '消えた記録なし'}`,
+      miss.length ? el('button', { type: 'button', onclick: () => {
+        const some = miss.slice(0, 8).map((x) => `${md(x.date)} ${setText(x.set)}`).join('\n');
+        if (confirm(`次の${miss.length}件を戻します。今ある記録は変わりません。\n\n${some}${miss.length > 8 ? `\nほか${miss.length - 8}件` : ''}`)) restoreSets(miss);
+      } }, '記録を戻す') : null,
+      menu ? el('button', { type: 'button', onclick: () => {
+        if (!confirm(`メニューを ${md(b.day)} の内容に戻します。記録は変わりません。よろしいですか？`)) return;
+        state.menu = { ...state.menu, custom: JSON.parse(JSON.stringify(b.data.menu.custom)), split: b.data.menu.split };
+        save();
+        refreshAll();
+      } }, 'メニューを戻す') : null);
+  }) : [el('li', { class: 'hint' }, '控えはまだありません。記録がある日に開くと、自動で残ります')]));
+}
+// 記録が空で始まったのに控えがあるとき（保存場所が壊れた・消されたとき）は、戻すかを聞く
+async function offerBackup() {
+  if (!startedEmpty) return;
+  // 控えを読めない端末でも、起動が止まらないようにする
+  const days = await Promise.race([listBackups(), new Promise((ok) => setTimeout(() => ok([]), 2000))]);
+  const b = days.find((x) => Object.keys(x.data.workouts || {}).length);
+  if (!b || !confirm(`記録が空になっています。${b.day.slice(5).replace('-', '/')} の控え（${Object.keys(b.data.workouts).length}日分）から戻しますか？`)) return;
+  state = normalize(b.data);
   writeLocal();
   refreshAll();
 }
@@ -3073,11 +3181,14 @@ function renderAccount() {
 async function logout() {
   if (!confirm('ログアウトしますか？\nこの端末の記録は消えます。続きを使うには引き継ぎコードが必要です。コードを保存してあるか確かめてから進めてください。')) return;
   if (unsynced()) await pushNow();
+  // 送れていない記録が残っていたら、端末から消さない
+  if (unsynced()) { alert('まだクラウドに送れていない記録があるため、ログアウトを中止しました。通信できる場所でもう一度試してください。'); return; }
   await cloud.signOut();
   user = null;
   // 別の人がこの端末を使ってもいいように、端末の記録を消す
   state = normalize({});
   syncBase = null;
+  await forgetCopies();
   writeLocal();
   refreshAll();
   showLogin();
@@ -3090,6 +3201,7 @@ async function removeAccount() {
     user = null;
     state = normalize({});
     syncBase = null;
+    await forgetCopies();
     writeLocal();
     refreshAll();
     showLogin();
@@ -3217,7 +3329,7 @@ hydrateIcons();
 refreshAll();
 syncSide(); renderSuggestion({ keepInputs: true });
 const mergeData = mergeFromLink();
-initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
+offerBackup().catch(() => {}).then(initAuth).catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
 {
   let on = false;
   try { on = localStorage.getItem(FOCUS_KEY) === '1'; } catch { /* 無視 */ }
