@@ -849,3 +849,28 @@ export function renameExercise(data, from, to) {
   }
   return data;
 }
+
+// 今日の一覧から抜けている種目。今日やる日（足した日もふくむ）ごとに、次の2つを探す
+//  - その日のメニューにあるのに、今日の一覧にないもの（消した・入れ替えたもの）
+//  - 前にその日をやったときの記録にあるのに、どの日のメニューにもないもの
+// 返り値：[{ exercise, sets, reps?, top?, day: 日の番号, inMenu }]
+export function missingItems(state, date = today()) {
+  const days = customDays(state);
+  if (!days.length) return [];
+  const menu = buildMenu(state, date);
+  const seen = new Set(menu.items.map((it) => nameKey(it.exercise)));
+  const known = new Set(days.flatMap((d) => d.items.map((it) => nameKey(it.exercise))));
+  const out = [];
+  const push = (item) => { const k = nameKey(item.exercise); if (!seen.has(k)) { seen.add(k); out.push(item); } };
+  const before = Object.keys(state.workouts).filter((d) => d < date).sort().reverse();
+  for (const day of new Set([menu.index, ...(state.menu.edits?.[date]?.also || [])])) {
+    const items = days[day]?.items || [];
+    items.forEach((it) => push({ ...it, sets: it.sets || 3, day, inMenu: true }));
+    const names = new Set(items.map((it) => it.exercise));
+    const lastDate = before.find((d) => new Set(workSets(state.workouts[d]).map((s) => s.exercise).filter((n) => names.has(n))).size >= 2);
+    const sets = workSets(state.workouts[lastDate]);
+    [...new Set(sets.map((s) => s.exercise))].filter((n) => !known.has(nameKey(n)))
+      .forEach((n) => push({ exercise: n, sets: sets.filter((s) => s.exercise === n && s.side !== '右').length || 3, day, inMenu: false }));
+  }
+  return out;
+}

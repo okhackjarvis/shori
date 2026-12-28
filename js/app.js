@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -307,7 +307,10 @@ function norm(str) {
 function exerciseMatches(query) {
   const q = norm(query);
   const menuNames = new Set(currentMenu()?.items.map((i) => i.exercise) || []);
-  return state.exercises
+  // メニューや記録にだけある種目（トレーナーが入れたものなど）も探せるようにする
+  const known = new Set(state.exercises.map((e) => e.name));
+  const others = new Set([...customDays(state).flatMap((d) => d.items), ...Object.values(state.workouts).flat()].map((x) => x.exercise).filter((n) => n && !known.has(n)));
+  return [...state.exercises, ...[...others].map((n) => ({ name: n, muscles: {} }))]
     .map((ex) => {
       const name = norm(ex.name);
       const muscle = norm(MUSCLES[primaryOf(ex)] || '');
@@ -538,6 +541,7 @@ function renderMenu() {
         dragHandle(it.exercise, m.items.indexOf(it)),
       ), it.exercise);
     })),
+    ...missingRow(),
     el('button', { type: 'button', class: 'menu-edit', onclick: () => openPicker() }, '＋ 種目を足す'),
     ...(showEditHint() ? [el('p', { class: 'hint' }, EDIT_HINT)] : []),
     ...(beginner ? [el('p', { class: 'hint' }, '初心者のうちは、動きが決まっていてフォームを覚えやすいマシン中心のメニューにしています。')] : []),
@@ -607,16 +611,17 @@ function editMenu(items, text, op) {
   const undo = ['元に戻す', () => { state.menu = JSON.parse(before); save(); afterMenuEdit(); }];
   // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
   if (m.split === 'custom') state.menu.overrides = { ...state.menu.overrides, [date]: m.index };
-  state.menu.edits = { ...state.menu.edits, [date]: { items, also: [...(state.menu.edits?.[date]?.also || []), ...(op.also ?? [])], gone: [...(state.menu.edits?.[date]?.gone || []), ...(op.from ? [op.from] : [])], seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
+  state.menu.edits = { ...state.menu.edits, [date]: { items, also: [...(state.menu.edits?.[date]?.also || []), ...(op.also ?? [])], gone: [...(state.menu.edits?.[date]?.gone || []), ...(op.from ? [op.from] : [])].filter((n) => !items.some((it) => it.exercise === n)), seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
   save();
   try { localStorage.setItem(EDIT_HINT_KEY, '1'); } catch { /* 無視 */ }
   afterMenuEdit(op.type === 'replace' && $('#exercise-select').value === op.from ? op.item.exercise : null);
+  const target = op.day ?? m.index; // 「次回からも」で変える日
   const always = m.split === 'custom' && !op.extra;
   showToast(`${dayWord()}だけ${text}`, always && ['次回からも', () => {
-    applyToDay(m.index, op, date);
+    applyToDay(target, op, date);
     save();
     afterMenuEdit();
-    showToast(`次回からの「${m.days[m.index]}」も${text}`, undo);
+    showToast(`次回からの「${m.days[target]}」も${text}`, undo);
   }], undo);
 }
 
@@ -718,6 +723,25 @@ function addDay(d) {
   if (doneSets(date, now) >= (plannedSetsFor(now) || 0)) { const next = nextMenuExercise(); if (next) setExercise(next); }
 }
 
+// 今日の一覧から抜けている種目を、1回押すだけで戻せるようにする
+function addMissing({ day, inMenu, ...item }) {
+  const items = itemsNow();
+  const order = (customDays(state)[day]?.items || []).map((it) => it.exercise);
+  const extra = day !== currentMenu().index;
+  // 元の順番に入れる：同じ日の種目で、これより前にあるもののすぐ後ろ。なければその日の先頭、それもなければ最後
+  const pos = order.indexOf(item.exercise);
+  const prev = order.slice(0, pos < 0 ? order.length : pos).reverse().find((n) => items.some((it) => it.exercise === n));
+  const next = items.findIndex((it) => order.includes(it.exercise));
+  const at = prev ? items.findIndex((it) => it.exercise === prev) + 1 : next >= 0 ? next : items.length;
+  items.splice(at, 0, { ...item, ...(extra ? { extra: true } : {}) });
+  editMenu(items, `「${item.exercise}」を足しました`, { type: 'add', item, day, extra: inMenu });
+}
+function missingRow() {
+  const list = missingItems(state, dateInput.value || today());
+  return list.length ? [el('div', { class: 'missing' }, el('p', { class: 'hint' }, '入っていない種目（押すと足す）'),
+    ...list.map((it) => el('button', { type: 'button', onclick: () => addMissing(it) }, `＋ ${it.exercise}`)))] : [];
+}
+
 function renderPicker() {
   const q = $('#me-search').value.trim();
   const used = new Set(itemsNow().map((x) => x.exercise));
@@ -754,7 +778,7 @@ function renderPicker() {
       return li;
     }));
   }
-  if (q && !state.exercises.some((e) => norm(e.name) === norm(q))) {
+  if (q && !exerciseMatches(q).some((e) => norm(e.name) === norm(q))) {
     rows.push(row(`＋「${q}」を新しく追加`, () => {
       // 新しい種目は、鍛える部位を選んでから加える
       $('#me-list').replaceChildren(el('li', { class: 'me-group' }, `「${q}」で主に鍛える部位は？`),
@@ -1062,6 +1086,9 @@ $('#add-set-form').addEventListener('submit', (e) => {
   }
   const fromOther = m0?.items.some((it) => !it.auto && it.exercise === set.exercise) ? null
     : otherDays(state, date).find((d) => d.index != null && d.items.some((it) => it.exercise === set.exercise));
+  // 一覧から消した種目でも、あとから記録したら一覧に戻す
+  const edit = state.menu.edits?.[date];
+  if (edit?.gone) edit.gone = edit.gone.filter((n) => n !== set.exercise);
   (state.workouts[date] ||= []).push(set);
   lastLogged = { date, set };
   offerDrop(last ? { date, set, n: 0 } : null);
@@ -1983,6 +2010,7 @@ function renderFocus() {
   $('#fc-add').classList.toggle('hidden', !menu);
   $('#fc-hint').classList.toggle('hidden', !menu || !showEditHint());
   $('#fc-hint').textContent = EDIT_HINT;
+  $('#fc-missing').replaceChildren(...missingRow());
   $('#fc-list').replaceChildren(...(menu?.items || []).map((it, k) => {
     const d = doneSets(date, it.exercise);
     const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
