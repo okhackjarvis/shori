@@ -1064,3 +1064,6 @@ body.focus-open main { visibility: hidden; }
 .restore-list strong { font-size: 14px; }
 .restore-list small { color: var(--muted); font-size: 12px; }
 .restore-list button { width: auto; flex: 0 0 auto; margin: 0; min-height: 44px; padding: 0 14px; font-size: 14px; }
+
+/* アプリ版とブラウザ版で、出す説明を変える */
+.native .web-only, html:not(.native) .native-only { display: none; }

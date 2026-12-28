@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.okhackjarvis.will",
+  "appName": "WILL",
+  "webDir": "www",
+  "backgroundColor": "#0b0b0d",
+  "ios": { "contentInset": "never" }
+}

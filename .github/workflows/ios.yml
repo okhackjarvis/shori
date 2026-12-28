@@ -1,0 +1,46 @@
+# iPhone アプリが組み立てられるかを確かめ、画面の写真を残す（署名も公開もしない）
+name: iPhone アプリの確認
+on:
+  push:
+    branches: [ios-app]
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 準備
+        working-directory: app
+        run: npm ci && npm run sync
+      - name: 組み立て
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning: .*App/App|BUILD" 
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD"
+      - name: 起動して写真を撮る
+        working-directory: app/ios/App
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in d.items() if 'iOS-26' in k for x in v if x['name'].startswith('iPhone 17')][-1])")
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null
+          APP=build/Build/Products/Debug-iphonesimulator/App.app
+          ls "$APP" | head -40
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" io.github.okhackjarvis.will
+          sleep 25
+          xcrun simctl io "$UDID" screenshot /tmp/will.png
+          xcrun simctl spawn "$UDID" launchctl list | grep will
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: /tmp/will.png

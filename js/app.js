@@ -11,6 +11,7 @@ import { illustration } from './illustrations.js';
 import { tipsFor } from './tips.js';
 import * as cloud from './cloud.js';
 import { qrSvg } from './qr.js';
+import { isNative, native, saveFile, saveNativeSound } from './native.js';
 
 const STORAGE_KEY = 'kintore-v1';
 
@@ -1603,11 +1604,13 @@ $('#custom-sound').addEventListener('change', async (e) => {
   }
   try { await soundDbDo('readwrite', (s) => s.put({ blob: f, name: f.name }, 'go')); } catch { alert('保存できませんでした'); }
   renderCustomSound();
+  customBuffer().then((b) => b && saveNativeSound(b)).catch(() => {});
   playGo();
 });
 $('#custom-sound-reset').addEventListener('click', async () => {
   customGo = { blob: null, name: '', buffer: null };
   try { await soundDbDo('readwrite', (s) => s.delete('go')); } catch { /* 無視 */ }
+  saveNativeSound(null).catch(() => {});
   renderCustomSound();
 });
 
@@ -1654,20 +1657,23 @@ let alarmWant = null, alarmSent = null, alarmBusy = false;
 function syncAlarm() {
   const left = (T.endAt - Date.now()) / 1000;
   // アプリを開いたまま終わるときは、いつもの音だけにする（終わる6秒前に、預けた通知を取り消す）
-  const on = T.running && bgSub() && user && left > (document.visibilityState === 'visible' ? 6 : 0);
+  const on = T.running && bgSub() && (isNative || user) && left > (document.visibilityState === 'visible' ? 6 : 0);
   const want = on ? `${Math.round(T.endAt)}|${T.label}` : null;
   if (want === alarmWant) return;
   alarmWant = want;
   sendAlarm();
 }
 async function sendAlarm() {
-  if (alarmBusy || !user) return;
+  if (alarmBusy || !(isNative || user)) return;
   alarmBusy = true;
   // 送っている間に変わったら、最後の状態まで送り直す
   while (alarmSent !== alarmWant) {
     const want = alarmWant;
     try {
-      if (want) await cloud.setAlarm(user.id, Number(want.split('|')[0]), want.slice(want.indexOf('|') + 1), bgSub());
+      if (isNative) {
+        if (want) await native('set', { at: Number(want.split('|')[0]), label: want.slice(want.indexOf('|') + 1), sound: state.settings.sound, loud: !!bgSub()?.loud });
+        else await native('clear');
+      } else if (want) await cloud.setAlarm(user.id, Number(want.split('|')[0]), want.slice(want.indexOf('|') + 1), bgSub());
       else await cloud.clearAlarm(user.id);
     } catch { /* 電波がないときなど。次にタイマーを動かしたときにまた送る */ }
     alarmSent = want;
@@ -1676,11 +1682,17 @@ async function sendAlarm() {
 }
 document.addEventListener('visibilitychange', () => {
   syncAlarm();
+  if (isNative && document.visibilityState === 'visible' && bgSub() && !T.running) native('clear').catch(() => {}); // 出たままの通知を片づける
   if (document.visibilityState === 'visible') navigator.serviceWorker?.ready.then((r) => r.getNotifications({ tag: 'rest' })).then((l) => l.forEach((n) => n.close())).catch(() => {});
 });
 
 const bytesOf = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 async function enableBgAlarm() {
+  if (isNative) {
+    if (!(await native('enable')).granted) throw new Error('通知が許可されていません。iPhone の「設定」→「アプリ」→「WILL」→「通知」でオンにしてください。');
+    localStorage.setItem(BG_KEY, JSON.stringify({ native: true, loud: !!bgSub()?.loud }));
+    return;
+  }
   if (!('PushManager' in window) || !('Notification' in window)) throw new Error('iPhone では、共有ボタン →「ホーム画面に追加」で入れたアイコンから開いたときだけ使えます。');
   if (!user) throw new Error('先に、下の「アカウント」で始めてください（終わる時刻をサーバーに預けるため）。');
   // 許可の確認は、押した直後でないと出せないので最初に聞く
@@ -1693,6 +1705,7 @@ async function enableBgAlarm() {
   localStorage.setItem(BG_KEY, JSON.stringify(sub));
 }
 async function disableBgAlarm() {
+  if (isNative) { localStorage.setItem(BG_KEY, 'null'); syncAlarm(); return; } // 「自分でオフにした」と分かるように残す
   localStorage.removeItem(BG_KEY);
   syncAlarm();
   await (await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription())?.unsubscribe();
@@ -1705,7 +1718,27 @@ $('#opt-bg').addEventListener('change', async (e) => {
     if (box.checked) { await enableBgAlarm(); msg.textContent = 'オンにしました。「通知を試す」を押して、すぐ画面を消してみてください。'; } else await disableBgAlarm();
   } catch (err) { box.checked = !!bgSub(); msg.textContent = err.message; }
   box.disabled = false;
+  renderBg();
+});
+function renderBg() {
+  $('#opt-bg').checked = !!bgSub();
   $('#bg-test').classList.toggle('hidden', !bgSub());
+  $('#opt-loud').checked = !!bgSub()?.loud;
+  $('#loud-row').classList.toggle('hidden', !(loudOk && bgSub()));
+}
+// マナーモードでも鳴らす（アプリ版・iOS 26 以降だけ）
+let loudOk = false;
+if (isNative) native('status').then((r) => { loudOk = !!r.loudAvailable; renderBg(); }).catch(() => {});
+$('#opt-loud').addEventListener('change', async (e) => {
+  const want = e.target.checked;
+  $('#bg-msg').textContent = '';
+  let ok = true;
+  if (want) { try { ok = (await native('enableLoud')).granted; } catch { ok = false; } }
+  if (!ok) $('#bg-msg').textContent = 'アラームが許可されていません。iPhone の「設定」→「アプリ」→「WILL」でオンにしてください。';
+  localStorage.setItem(BG_KEY, JSON.stringify({ native: true, loud: want && ok }));
+  alarmWant = null; // 今の休憩も、新しい鳴らし方で予約し直す
+  alarmSent = null;
+  renderBg(); syncAlarm();
 });
 $('#bg-test').addEventListener('click', () => {
   startTimer(20, '通知のテスト');
@@ -1753,6 +1786,8 @@ function startTimer(sec, label = '休憩') {
   clearInterval(T.tick);
   T.tick = setInterval(timerLoop, 200);
   requestWake();
+  // アプリ版は、はじめて休憩に入ったときに通知の許可を聞く（設定を探さなくていいように）
+  if (isNative && localStorage.getItem(BG_KEY) === null) enableBgAlarm().then(() => { renderBg(); syncAlarm(); }).catch(() => localStorage.setItem(BG_KEY, 'null'));
   renderTimer();
   if (!focusOpen()) $('#timer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -2605,8 +2640,7 @@ function renderSettings() {
 }
 
 function renderTimerSettings() {
-  $('#opt-bg').checked = !!bgSub();
-  $('#bg-test').classList.toggle('hidden', !bgSub());
+  renderBg();
   for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup'], ['#opt-drop', 'drop']]) {
     $(id).checked = state.settings[key] !== false;
   }
@@ -2805,9 +2839,7 @@ $('#rest-seconds').addEventListener('change', (e) => {
 
 $('#export').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: `kintore-${today()}.json` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  saveFile(blob, `kintore-${today()}.json`).catch(() => alert('保存できませんでした'));
 });
 
 $('#import').addEventListener('change', async (e) => {
@@ -3330,7 +3362,7 @@ offerBackup().catch(() => {}).then(initAuth).catch(() => {}).finally(() => { if 
 restoreTimer();
 
 // オフラインで使えるようにし、データが消されにくいようにする
-if ('serviceWorker' in navigator) {
+if (!isNative && 'serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then((reg) => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });

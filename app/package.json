@@ -1,0 +1,8 @@
+{
+  "name": "will-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WILL の iPhone アプリ（中身はリポジトリ直下のウェブ版と同じ）",
+  "scripts": { "sync": "bash tools/copy-web.sh && cap sync ios" },
+  "dependencies": { "@capacitor/cli": "9.2.1", "@capacitor/core": "9.2.1", "@capacitor/ios": "9.2.1" }
+}

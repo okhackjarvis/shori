@@ -115,7 +115,7 @@ export async function renewCode() {
 }
 
 // 引き継ぎ用のリンク（QR コードに入れる）。コードは # の後ろに置くので、サーバーには送られない
-export const transferLink = (code) => `${location.origin}${location.pathname}#t=${code}`;
+export const transferLink = (code) => `${window.Capacitor?.isNativePlatform?.() ? 'https://okhackjarvis.github.io/shori/' : location.origin + location.pathname}#t=${code}`;
 
 export async function signOut() {
   const c = await getClient();

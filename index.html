@@ -368,11 +368,13 @@
           <p class="hint" id="custom-sound-name">休憩終了の音：いつもの音</p>
           <label class="check"><input type="checkbox" id="opt-bg"> 画面を消しても、別のアプリでも通知する</label>
           <button type="button" id="bg-test" class="small hidden">通知を試す</button>
+          <label class="check hidden" id="loud-row"><input type="checkbox" id="opt-loud"> マナーモードでも鳴らす</label>
           <p class="hint" id="bg-msg" role="status"></p>
           <label class="check"><input type="checkbox" id="opt-warmup"> 1種目目の前にアップを出す</label>
           <label class="check"><input type="checkbox" id="opt-drop"> 最後のセットのあとに、ドロップセットの重さを出す</label>
         </div>
-        <p class="hint">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えたときは、上の「通知する」をオンにするとスマホの通知で知らせます（音はスマホの通知音。種目名と終わる時刻をサーバーに預け、送ったら消します）。iPhone はマナーモードだと音は鳴りません。</p>
+        <p class="hint native-only">画面を消しても、別のアプリを使っていても、WILL の音で知らせます。マナーモードでは振動だけになります（「マナーモードでも鳴らす」をオンにすると、アラームとして鳴ります。iOS 26 以降）。</p>
+        <p class="hint web-only">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えたときは、上の「通知する」をオンにするとスマホの通知で知らせます（音はスマホの通知音。種目名と終わる時刻をサーバーに預け、送ったら消します）。iPhone はマナーモードだと音は鳴りません。</p>
       </div>
 
       <div class="card" id="account-card"></div>
@@ -399,9 +401,10 @@
 
       <div class="card">
         <h2>このアプリについて</h2>
-        <p class="hint">記録・分析・グラフ・体重・写真の機能は、ずっと無料でお使いいただけます。ログインしたときは記録がクラウドに保存され、あなた以外は見られません。ログインしないときは、この端末の中だけに保存されます。今後追加予定の AI 機能は、利用料がかかるため有料プランになる予定です。</p>
+        <p class="hint">記録・分析・グラフ・体重・写真の機能は、ずっと無料でお使いいただけます。ログインしたときは記録がクラウドに保存され、あなた以外は見られません。ログインしないときは、この端末の中だけに保存されます。<span class="web-only">今後追加予定の AI 機能は、利用料がかかるため有料プランになる予定です。</span></p>
         <p class="hint">アドバイスは研究に基づく一般的な目安で、医療的な助言ではありません。持病のある方、妊娠中の方、極端な食事制限を考えている方は、医師に相談してください。</p>
-        <p class="hint">ホーム画面に追加すると、アプリのように全画面で使え、電波がない場所でも記録できます。</p>
+        <p class="hint"><a href="privacy.html">プライバシーポリシー</a></p>
+        <p class="hint web-only">ホーム画面に追加すると、アプリのように全画面で使え、電波がない場所でも記録できます。</p>
       </div>
     </section>
   </main>
