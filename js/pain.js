@@ -43,4 +43,6 @@ export function painLoad(part, name, muscles = {}) {
 }
 
 // 動きの動画をさがすリンク（外の YouTube を開く。種目名だけを渡す）
-export const howToUrl = (name) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${name} やり方 筋トレ`)}`;
+// 「片手」「片脚ずつ」などは自分のやり方として付けた言葉なので、外して元の動きをさがす
+export const howToName = (name) => name.replace(/(片手|片腕|片脚|片足)(ずつ)?/g, ' ').replace(/[（）()]/g, ' ').replace(/\s+/g, ' ').trim() || name;
+export const howToUrl = (name) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${howToName(name)} やり方 筋トレ`)}`;
