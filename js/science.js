@@ -182,8 +182,8 @@ function exerciseMap(state) {
 }
 
 // 期間内のセットを列挙する
-// アップ（warmup）のセットは、集計・分析・提案には含めない
-export const workSets = (sets) => (sets || []).filter((s) => !s.warmup);
+// アップ（warmup）とドロップ（drop）は、集計・分析・提案には含めない（ドロップは最後のセットの続きなので、1セットと数えない）
+export const workSets = (sets) => (sets || []).filter((s) => !s.warmup && !s.drop);
 
 export function setsInRange(workouts, from, to) {
   const out = [];
@@ -706,6 +706,24 @@ export function stepFor(name, W, ex = null) {
   if (/ダンベル|ハンマー|サイドレイズ/.test(name)) return 2;
   const small = ex && Object.keys(ex.muscles || {}).length && Object.keys(ex.muscles).every((m) => !MAJOR_MUSCLES.includes(m));
   return small || W < 20 ? 1 : 2.5;
+}
+
+// ドロップセットのおすすめ：最後のセットのすぐあと、約2割軽くして続ける重さと回数の目安。向かない種目は null
+//  - バーベルで体を支える種目は、つぶれると危ないのですすめない。自重と軽すぎる重さも対象外
+//  - 重さは直前から1段階ずつ下げた重さ。近く（±7%）に使ったことのある重さがあれば、そちらを使う（必ずその器具にある重さなので）
+const NO_DROP = /ベンチプレス|スクワット|デッドリフト|チンニング|懸垂|ディップス|ショルダープレス|ミリタリー|オーバーヘッドプレス|ベントオーバー|バーベルロウ|ブルガリアン|ランジ|ライイング|スカルクラッシャー/;
+export function dropFor(state, name, weight) {
+  if (!(weight >= 5) || (NO_DROP.test(name) && !/マシン|スミス/.test(name))) return null;
+  const step = stepFor(name, weight, state.exercises.find((e) => e.name === name)) || 1;
+  const aim = weight * 0.8;
+  let w = round1(weight - step * Math.max(1, Math.round((weight - aim) / step)));
+  if (w <= 0) return null;
+  const all = Object.values(state.workouts).flat().filter((s) => s.exercise === name);
+  const used = [...new Set(all.map((s) => s.weight))].filter((x) => x < weight && Math.abs(x - aim) <= weight * 0.07);
+  if (used.length) w = used.sort((a, b) => Math.abs(a - aim) - Math.abs(b - aim))[0];
+  // 回数は、前に同じ重さでドロップしたときの回数。なければ仮に8回
+  const before = Object.keys(state.workouts).sort().reverse().flatMap((d) => state.workouts[d]).find((s) => s.exercise === name && s.drop && s.weight === w);
+  return { weight: w, reps: before?.reps || 8 };
 }
 
 // セット中の調整：今日終えたセットの結果から、残りのセットの重さと回数を見直す

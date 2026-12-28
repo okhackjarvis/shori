@@ -73,6 +73,7 @@
           <button type="button" data-side="左">左</button>
         </div>
 
+        <button type="button" id="drop-btn" class="drop-btn hidden"></button>
         <div id="warmup" class="warmup hidden">
           <div>
             <span class="warmup-label">アップ（数えません）</span>
@@ -370,6 +371,7 @@
           <button type="button" id="bg-test" class="small hidden">通知を試す</button>
           <p class="hint" id="bg-msg" role="status"></p>
           <label class="check"><input type="checkbox" id="opt-warmup"> 1種目目の前にアップを出す</label>
+          <label class="check"><input type="checkbox" id="opt-drop"> 最後のセットのあとに、ドロップセットの重さを出す</label>
         </div>
         <p class="hint">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えたときは、上の「通知する」をオンにするとスマホの通知で知らせます（音はスマホの通知音。種目名と終わる時刻をサーバーに預け、送ったら消します）。iPhone はマナーモードだと音は鳴りません。</p>
       </div>
@@ -525,6 +527,7 @@
           <button type="button" id="fc-t-close" class="fc-t-close">タイマーを閉じる</button>
         </div>
       </div>
+      <button type="button" id="fc-drop" class="drop-btn hidden"></button>
       <div id="fc-sides" class="fc-sides hidden" role="group" aria-label="右と左">
         <button type="button" data-side="右">右</button>
         <button type="button" data-side="左">左</button>
@@ -536,6 +539,7 @@
         <label class="fc-value fc-slide" id="fc-weight-box"><input type="number" id="fc-weight" inputmode="decimal" step="any" min="0" placeholder="−" aria-label="重量 (kg)"><small>‹ kg・すべらせて変える ›</small></label>
         <button type="button" class="fc-step" data-target="weight" data-delta="2.5" aria-label="重量を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
+      <p id="fc-drop-next" class="fc-adj hidden"></p>
       <div class="fc-row fc-reps hidden">
         <button type="button" class="fc-step" data-target="reps" data-delta="-1" aria-label="回数を減らす"><i data-icon="minus" class="icon"></i></button>
         <label class="fc-value"><input type="number" id="fc-reps" inputmode="numeric" step="1" min="1" placeholder="−" aria-label="回数"><small>回</small></label>

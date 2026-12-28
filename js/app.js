@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -1064,6 +1064,7 @@ $('#add-set-form').addEventListener('submit', (e) => {
     : otherDays(state, date).find((d) => d.index != null && d.items.some((it) => it.exercise === set.exercise));
   (state.workouts[date] ||= []).push(set);
   lastLogged = { date, set };
+  offerDrop(last ? { date, set, n: 0 } : null);
   showRepsRow(false);
   // 記録すると休憩タイマーが出てボタンの位置がずれるので、続けて触っても別のボタンを押さないようにする
   $('.fc-main').classList.add('locked');
@@ -1230,7 +1231,7 @@ function groupByExercise(sets) {
 
 // セットの番号。左右別の種目は「右→左」で1セットなので、右と左に同じ番号を付ける
 function setNumber(list, n) {
-  return list.filter((x, i) => i < n && !x.warmup && x.side !== '右').length + 1;
+  return list.filter((x, i) => i < n && !x.warmup && !x.drop && x.side !== '右').length + 1;
 }
 
 // 重さの表示。0kg は自重の種目なので「自重」と出す
@@ -1250,12 +1251,12 @@ function renderLog({ keepInputs = false } = {}) {
   } else {
     container.replaceChildren(...[...groupByExercise(sets)].map(([name, list]) =>
       el('div', { class: 'card exercise-block', 'data-name': name },
-        el('h3', {}, name, el('span', { class: 'count' }, `${list.filter((x) => !x.warmup && x.side !== '右').length}セット`)),
+        el('h3', {}, name, el('span', { class: 'count' }, `${list.filter((x) => !x.warmup && !x.drop && x.side !== '右').length}セット`)),
         el('ul', { class: 'sets' }, ...list.map((s, n) =>
           el('li', { class: s.warmup ? 'warm' : '' },
-            el('span', { class: 'no' }, s.warmup ? 'W' : String(setNumber(list, n))),
+            el('span', { class: 'no' }, s.warmup ? 'W' : s.drop ? '↓' : String(setNumber(list, n))),
             el('span', { class: 'main' }, ...weightNodes(s.weight), ` × ${s.reps}`, el('small', {}, ' 回'),
-              s.warmup ? el('small', { class: 'tag' }, 'アップ') : null, s.side ? el('small', { class: 'tag' }, s.side) : null),
+              s.warmup ? el('small', { class: 'tag' }, 'アップ') : null, s.drop ? el('small', { class: 'tag' }, 'ドロップ') : null, s.side ? el('small', { class: 'tag' }, s.side) : null),
             Number.isFinite(s.rir) ? el('span', { class: 'rir' }, `余力${s.rir}`) : el('span'),
             el('button', { class: 'del', type: 'button', 'aria-label': `${n + 1}セット目を削除`, onclick: () => deleteSet(date, s.index) }, '×'),
           ),
@@ -1794,7 +1795,7 @@ function weightAt(k) {
   for (let i = 0; i < Math.abs(k); i++) w = Math.max(0, round1(w + Math.sign(k) * weightStep(w)));
   return w;
 }
-function setWeight(w) { $('#weight').value = w; $('#fc-weight').value = w; }
+function setWeight(w) { $('#weight').value = w; $('#fc-weight').value = w; renderDropNext(); }
 slidable($('#fc-weight-box'), {
   start: () => { slideBase = parseFloat($('#weight').value) || 0; $('#fc-weight').blur(); getSelection()?.removeAllRanges(); },
   move: (k) => setWeight(weightAt(k)),
@@ -1812,20 +1813,78 @@ function logReps(n) {
   $('#reps').value = n;
   $('#add-set-form').requestSubmit();
 }
+// ---------- ドロップセット（最後のセットのすぐあと、重さを約2割下げて続ける） ----------
+const DROP_MAX = 2; // 続けて下げるのは2回まで
+const DROP_MS = 90000; // 時間がたったら出さない（休んでからでは、ただの軽いセットになるため）
+let dropOffer = null; // { date, set: もとになるセット, n: 何回下げたか, w, reps, before: ひとつ前の状態 }
+let dropTimer = null;
+function offerDrop(o) {
+  clearTimeout(dropTimer);
+  const d = o && o.n < DROP_MAX && state.settings.drop !== false ? dropFor(state, o.set.exercise, o.set.weight) : null;
+  dropOffer = o && { ...o, w: d?.weight, reps: d?.reps };
+  if (d) dropTimer = setTimeout(() => { dropOffer = null; renderDrop(); }, DROP_MS);
+  renderDrop();
+}
+function renderDrop(reps = dropOffer?.reps, sub = '休まず限界まで。押すと記録・横にすべらせて回数') {
+  const o = dropOffer;
+  const ok = !!o?.w && o.date === (dateInput.value || today()) && !!state.workouts[o.date]?.includes(o.set);
+  ['#drop-btn', '#fc-drop'].forEach((id) => {
+    $(id).classList.toggle('hidden', !ok);
+    if (!ok) return;
+    $(id).replaceChildren(
+      el('span', { class: 'drop-label' }, `ドロップ${o.n + 1}：${o.set.exercise}${o.set.side ? `（${o.set.side}）` : ''}`),
+      el('strong', {}, `${o.w}kg × ${reps}回`), el('small', {}, sub));
+  });
+}
+function logDrop(reps) {
+  const o = dropOffer;
+  if (!o?.w || Date.now() - quickAt < 700) return;
+  quickAt = Date.now();
+  const set = { exercise: o.set.exercise, weight: o.w, reps, drop: true, ...(o.set.side ? { side: o.set.side } : {}) };
+  const list = state.workouts[o.date];
+  list.splice(list.indexOf(o.set) + 1, 0, set);
+  lastLogged = { date: o.date, set };
+  save();
+  renderLog({ keepInputs: true });
+  offerDrop({ date: o.date, set, n: o.n + 1, before: o });
+  startTimer(T.total || 90, T.label); // 休憩は、ドロップを終えたところから数え直す
+}
+['#drop-btn', '#fc-drop'].forEach((id) => {
+  let base = 0;
+  const at = (k) => Math.max(1, base + k);
+  slidable($(id), {
+    start: () => { base = dropOffer?.reps || 8; },
+    move: (k, away) => renderDrop(at(k), away ? '離すとやめる' : '離すと記録'),
+    end: (k, cancel) => { if (!cancel) logDrop(at(k)); else renderDrop(); },
+  });
+  $(id).addEventListener('click', () => { if (!justGestured()) logDrop(dropOffer?.reps); });
+});
+// 最後のセットの前に、このあと使う重さを知らせる（先に用意しておけるように）
+function renderDropNext() {
+  const d = $('#last-set').checked && state.settings.drop !== false
+    ? dropFor(state, $('#exercise-select').value, parseFloat($('#weight').value)) : null;
+  $('#fc-drop-next').classList.toggle('hidden', !d);
+  if (d) $('#fc-drop-next').textContent = `最後のセット。すぐあとのドロップは ${d.weight}kg`;
+}
+
 function renderUndo() {
   const ok = lastLogged && lastLogged.date === (dateInput.value || today()) && state.workouts[lastLogged.date]?.includes(lastLogged.set);
   $('#fc-undo').classList.toggle('hidden', !ok);
   if (ok) {
     const s = lastLogged.set;
-    $('#fc-undo').textContent = `取り消す：${s.exercise} ${s.side || ''}${weightText(s.weight)}×${s.reps}回`;
+    $('#fc-undo').textContent = `取り消す：${s.exercise} ${s.drop ? 'ドロップ ' : ''}${s.side || ''}${weightText(s.weight)}×${s.reps}回`;
   }
 }
 function undoLast() {
   const { date, set } = lastLogged;
   const i = state.workouts[date]?.indexOf(set) ?? -1;
+  const offer = set.drop && dropOffer?.before;
   lastLogged = null;
+  offerDrop(offer || null);
   if (i < 0) return;
   deleteSet(date, i);
+  // ドロップの取り消しは、その1つを消して直前に戻すだけ（休憩や次の種目はそのまま）
+  if (set.drop) { lastLogged = { date, set: offer?.set || null }; renderUndo(); return; }
   stopTimer();
   setExercise(set.exercise);
   if (set.side) setSide(set.side);
@@ -1916,6 +1975,8 @@ function renderFocus() {
   if (document.activeElement !== $('#fc-weight')) $('#fc-weight').value = $('#weight').value;
   if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
   focusGoal = goal?.reps;
+  renderDrop();
+  renderDropNext();
   renderUndo();
   renderLogLabel();
 
@@ -1964,7 +2025,7 @@ document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click',
 document.querySelectorAll('#fc-sides button').forEach((b) => b.addEventListener('click', () => { setSide(b.dataset.side); renderFocus(); }));
 $('#fc-warmup').addEventListener('click', () => $('#warmup-done').click());
 // 数字を直接打ったときは、ふだんの入力欄にもそのまま入れる
-['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; renderLogLabel(); }));
+['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; renderLogLabel(); renderDropNext(); }));
 $('#fc-log').addEventListener('click', () => { if (!justGestured()) logReps(shownReps()); });
 $('#fc-undo').addEventListener('click', undoLast);
 $('#fc-dial').addEventListener('click', () => {
@@ -2476,11 +2537,11 @@ function renderSettings() {
 function renderTimerSettings() {
   $('#opt-bg').checked = !!bgSub();
   $('#bg-test').classList.toggle('hidden', !bgSub());
-  for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup']]) {
+  for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup'], ['#opt-drop', 'drop']]) {
     $(id).checked = state.settings[key] !== false;
   }
 }
-for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup']]) {
+for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup'], ['#opt-drop', 'drop']]) {
   $(id).addEventListener('change', (e) => { state.settings[key] = e.target.checked; save(); if (key === 'sound' && e.target.checked) ensureAudio(); });
 }
 
@@ -2538,7 +2599,7 @@ function moveUp(list, i) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; }
 // 編集欄を出す場所（設定画面、または最初の設定）
 let dayEditor = '#mn-days';
 
-const hasHistory = (name) => Object.values(state.workouts).some((d) => d.some((x) => x.exercise === name && !x.warmup));
+const hasHistory = (name) => Object.values(state.workouts).some((d) => d.some((x) => x.exercise === name && !x.warmup && !x.drop));
 
 // 一覧にない種目名を打ったときは、自分の種目として足す（主な部位はあとで選ぶ）
 function ensureExercise(name) {
@@ -3020,7 +3081,7 @@ async function applyMerge(text) {
   // 前にまとめた種目は、残した名前に直してから取り込む
   Object.entries(state.aliases).forEach(([from, to]) => renameExercise(data, from, to));
   // 同じ日の記録があるときは、まだ入っていないセットだけを足す（種目・重さ・回数・左右・アップが同じものは同じセットとみなす）
-  const key = (x) => [x.exercise, x.weight, x.reps, x.side || '', x.warmup ? 1 : 0].join('|');
+  const key = (x) => [x.exercise, x.weight, x.reps, x.side || '', x.warmup ? 1 : x.drop ? 2 : 0].join('|');
   const days = Object.entries(data.workouts || {}).filter(([, sets]) => Array.isArray(sets)).map(([d, sets]) => {
     const have = new Map();
     (state.workouts[d] || []).forEach((x) => have.set(key(x), (have.get(key(x)) || 0) + 1));
@@ -3048,9 +3109,9 @@ async function applyMerge(text) {
 
 // ---------- 今日の記録をコピー（トレーナーに送る用） ----------
 function todayText(date = dateInput.value || today()) {
-  const sets = workSets(state.workouts[date]);
+  const sets = (state.workouts[date] || []).filter((s) => !s.warmup);
   if (!sets.length) return '';
-  const lines = [...groupByExercise(sets)].map(([name, list]) => `${name}：${list.map((s) => `${s.side ? `${s.side}` : ''}${s.weight === 0 ? '自重' : `${s.weight}kg`}×${s.reps}${Number.isFinite(s.rir) && s.rir > 0 ? `（余力${s.rir}）` : ''}`).join('、')}`);
+  const lines = [...groupByExercise(sets)].map(([name, list]) => `${name}：${list.map((s) => `${s.drop ? 'ドロップ' : ''}${s.side ? `${s.side}` : ''}${s.weight === 0 ? '自重' : `${s.weight}kg`}×${s.reps}${Number.isFinite(s.rir) && s.rir > 0 ? `（余力${s.rir}）` : ''}`).join('、')}`);
   const sc = allMenuDone(date) ? dayScore(date) : null;
   return `【WILL ${date}】\n${lines.join('\n')}${sc ? `\n採点 ${sc.total}点（${sc.word}）` : ''}`;
 }

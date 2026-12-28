@@ -1053,3 +1053,11 @@ body.focus-open main { visibility: hidden; }
 .fc-main .fc-step { height: 72px; }
 /* 知らせが2つ重なるときは、ボタンのあるほうを隠さない */
 .edit-toast:not(.hidden) ~ .celebrate { top: calc(var(--topbar-h, 60px) + 112px); }
+/* ドロップセット */
+.drop-btn { width: 100%; min-height: 76px; margin: 0 0 14px; padding: 8px 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-soft); color: #fff; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.fc-main .drop-btn { margin: 0; }
+.drop-btn .drop-label { font-size: 13px; font-weight: 700; }
+.drop-btn strong { font-family: var(--font-num); font-size: 26px; font-weight: 600; line-height: 1.2; }
+.drop-btn small { font-size: 12px; color: #fff; }
+/* ドロップを出しているあいだは、記録ボタンが下に隠れないように前回・目標の枠をしまう（90秒で戻る） */
+#fc-drop:not(.hidden) ~ .fc-info { display: none; }
