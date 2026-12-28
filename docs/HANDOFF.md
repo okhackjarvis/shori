@@ -106,6 +106,14 @@
 
 - アプリに戻ったとき「音をオンにしますか」とは聞かない（オーナーの指定）。自動で再開を試し、だめなら次に画面のどこかを触ったときに音を作り直す（`ensureAudio` / `audioStale`）
 
+## iPhone アプリ版（2026-12-28・ブランチ `ios-app`。公開ページには入っていない）
+
+- `app/` に Capacitor の土台。中身はウェブ版と同じで、`js/native.js` がアプリ版だけの機能（通知・振動・保存）、`app/ios/App/App/WillAlarm.swift` が iPhone 側
+- 休憩終了は WILL の音か自分で選んだ音で通知。「マナーモードでも鳴らす」はアラーム（AlarmKit、iOS 26 以降）
+- GitHub Actions（`ios.yml`）で、組み立てとシミュレーターでの起動まで確認済み。**本物の iPhone での音・アラームは未確認**
+- 出す前に必要：Apple Developer Program（年99ドル、オーナーの登録）、1024px のロゴ元画像（今は 512px を引き伸ばした仮のもの）、`privacy.html` の確認
+- 強みを確かめるまでは登録・支払いをしないよう勧めている
+
 ## 今の状態
 
 - 公開中：https://okhackjarvis.github.io/shori/ （`muscle-training-app` ブランチ。PR #1 は開いたまま、マージしていない）
