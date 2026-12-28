@@ -509,7 +509,7 @@ function renderMenu() {
       const done = doneSets(date, it.exercise);
       const complete = done >= it.sets;
       const alts = it.alternatives;
-      return el('li', { class: `menu-item${complete ? ' done' : ''}${$('#exercise-select').value === it.exercise ? ' current' : ''}` },
+      return swipeToDelete(el('li', { class: `menu-item${complete ? ' done' : ''}${$('#exercise-select').value === it.exercise ? ' current' : ''}` },
         el('button', { type: 'button', class: 'menu-pick', onclick: () => { setExercise(it.exercise); $('#add-set-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
           el('span', { class: 'menu-check' }, complete ? icon('check') : String(m.items.indexOf(it) + 1)),
           el('span', { class: 'menu-text' },
@@ -525,9 +525,11 @@ function renderMenu() {
             renderMenu();
           },
         }, icon('repeat')) : null,
-      );
+        dragHandle(it.exercise, m.items.indexOf(it)),
+      ), it.exercise);
     })),
-    el('button', { type: 'button', class: 'menu-edit', onclick: openMenuEdit }, '種目を編集（変更・順番・削除）'),
+    el('button', { type: 'button', class: 'menu-edit', onclick: () => openPicker() }, '＋ 種目を足す'),
+    ...(showEditHint() ? [el('p', { class: 'hint' }, EDIT_HINT)] : []),
     ...(beginner ? [el('p', { class: 'hint' }, '初心者のうちは、動きが決まっていてフォームを覚えやすいマシン中心のメニューにしています。')] : []),
     evidence('machines', 'split'),
   );
@@ -537,90 +539,78 @@ function renderMenu() {
 
 
 
-// ---------- 今日の種目の編集（変更・順番・追加・削除） ----------
-// 保存を押すまでは下書き（meRows）だけを変える。記録したセットには触らない
-let meRows = [];
-let meDate = '';
+// ---------- 今日の種目の編集（≡ を動かして順番、≡ を押して変更、左にすべらせて削除） ----------
+// その場ですぐ反映し、まず「その日だけ」の変更にする。画面の上に出る知らせから「次回からも」「元に戻す」を選べる
+// 記録したセットには触らない
+let toastTimer = null;
+let gestureAt = 0; // 指で動かし終えた時刻（直後に届く「押した」を無視するため）
+const justGestured = () => Date.now() - gestureAt < 400;
+const dayWord = () => ((dateInput.value || today()) === today() ? '今日' : 'この日');
+const itemsNow = () => (currentMenu()?.items || []).map((it) => ({ exercise: it.exercise, sets: it.sets, ...(it.ownReps ? { reps: it.ownReps } : {}), ...(it.extra ? { extra: true } : {}) }));
 
 function dropMenuEdit(date) {
   if (state.menu.edits?.[date]) delete state.menu.edits[date];
 }
 
-function openMenuEdit() {
+function hideToast() { clearTimeout(toastTimer); $('#edit-toast').classList.add('hidden'); }
+function showToast(text, ...actions) {
+  $('#edit-toast').replaceChildren(el('span', {}, text), ...actions.filter(Boolean).map(([label, fn]) =>
+    el('button', { type: 'button', onclick: () => { hideToast(); fn(); } }, label)));
+  $('#edit-toast').classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 10000);
+}
+
+// その日の種目を items にする。op は何をしたか（「次回からも」を押したとき、同じことだけを元のメニューにも行う）
+function editMenu(items, text, op) {
   const m = currentMenu();
-  if (!m) return;
-  meDate = dateInput.value || today();
-  // from：編集を始めたときの種目名（どの種目から変えたかを知るため）
-  meRows = m.items.map((it) => ({ from: it.exercise, exercise: it.exercise, sets: it.sets, reps: it.ownReps }));
-  const custom = m.split === 'custom';
-  $('#me-title').textContent = `${meDate === today() ? '今日' : formatDate(meDate).slice(5)}の種目を編集`;
-  $('#me-save-day').textContent = meDate === today() ? '今日だけ変える' : 'この日だけ変える';
-  $('#me-save-always').classList.toggle('hidden', !custom);
-  $('#me-save-always').textContent = custom ? `次回からの「${m.days[m.index]}」も変える` : '';
-  $('#me-reset').classList.toggle('hidden', !state.menu.edits?.[meDate]);
-  renderMenuEdit();
-  $('#menu-edit').classList.remove('hidden');
-  $('#me-title').focus();
-}
-function closeMenuEdit() { $('#menu-edit').classList.add('hidden'); }
-
-// 種目の選択肢（部位ごと）。同じ種目を2回入れられないように、ほかの行の種目は選べなくする
-function exerciseChoices(selected) {
-  const used = new Set(meRows.map((r) => r.exercise));
-  const groups = new Map();
-  const names = state.exercises.map((e) => e.name);
-  const list = selected && !names.includes(selected) ? [{ name: selected }, ...state.exercises] : state.exercises;
-  list.forEach((ex) => {
-    const label = MUSCLES[primaryOf(ex)] || 'その他';
-    if (!groups.has(label)) groups.set(label, []);
-    groups.get(label).push(el('option', { value: ex.name, selected: ex.name === selected, disabled: ex.name !== selected && used.has(ex.name) }, ex.name));
-  });
-  return [...groups].map(([label, opts]) => el('optgroup', { label }, ...opts));
-}
-
-function renderMenuEdit() {
-  const move = (i, d) => {
-    [meRows[i], meRows[i + d]] = [meRows[i + d], meRows[i]];
-    renderMenuEdit();
-  };
-  $('#me-list').replaceChildren(...meRows.map((r, i) => el('li', {},
-    el('select', { 'aria-label': `${i + 1}番目の種目`, onchange: (e) => { r.exercise = e.target.value; renderMenuEdit(); } }, ...exerciseChoices(r.exercise)),
-    el('button', { type: 'button', 'aria-label': `${r.exercise}を上へ`, disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
-    el('button', { type: 'button', 'aria-label': `${r.exercise}を下へ`, disabled: i === meRows.length - 1, onclick: () => move(i, 1) }, '↓'),
-    el('button', { type: 'button', class: 'me-del', 'aria-label': `${r.exercise}を消す`, disabled: meRows.length === 1, onclick: () => { meRows.splice(i, 1); renderMenuEdit(); } }, '×'),
-  )));
-  $('#me-add').replaceChildren(el('option', { value: '' }, '＋ 種目を足す'), ...exerciseChoices(null));
-  $('#me-add').value = '';
-}
-
-function saveMenuEdit(always) {
-  const m = currentMenu();
-  const extras = (state.menu.extras?.[meDate]?.items || []).map((it) => it.exercise);
-  const plain = (r) => ({ exercise: r.exercise, sets: r.sets, ...(r.reps ? { reps: r.reps } : {}) });
-  if (m?.split === 'custom') {
-    // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
-    state.menu.overrides = { ...state.menu.overrides, [meDate]: m.index };
-  }
-  state.menu.edits = { ...state.menu.edits, [meDate]: { items: meRows.map(plain), seen: extras } };
-  if (always && m?.split === 'custom') {
-    // m.index は種目が空の日を除いた番号なので、同じ数え方で元の日を探す
-    const day = state.menu.custom.filter((d) => (d.items || []).some((it) => it.exercise))[m.index];
-    // その日だけ足した種目（extras）は、次回からのメニューには入れない
-    const rows = meRows.filter((r) => !extras.includes(r.from) || day.items.some((it) => it.exercise === r.from));
-    if (rows.length) {
-      day.items = rows.map((r) => day.items.find((it) => it.exercise === r.exercise) || plain(r));
-    }
-    // その日だけの種目がなければ、メニューそのものと同じなので、その日だけの編集は要らない
-    if (rows.length === meRows.length) dropMenuEdit(meDate);
-  }
+  const date = dateInput.value || today();
+  const before = JSON.stringify(state.menu);
+  const undo = ['元に戻す', () => { state.menu = JSON.parse(before); save(); afterMenuEdit(); }];
+  // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
+  if (m.split === 'custom') state.menu.overrides = { ...state.menu.overrides, [date]: m.index };
+  state.menu.edits = { ...state.menu.edits, [date]: { items, seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
   save();
-  const now = $('#exercise-select').value;
-  afterMenuEdit(meRows.find((r) => r.from === now)?.exercise);
+  try { localStorage.setItem(EDIT_HINT_KEY, '1'); } catch { /* 無視 */ }
+  afterMenuEdit(op.type === 'replace' && $('#exercise-select').value === op.from ? op.item.exercise : null);
+  const always = m.split === 'custom' && !op.extra;
+  showToast(`${dayWord()}だけ${text}`, always && ['次回からも', () => {
+    applyToDay(m.index, op, date);
+    save();
+    afterMenuEdit();
+    showToast(`次回からの「${m.days[m.index]}」も${text}`, undo);
+  }], undo);
+}
+
+// 「次回からも」：元のメニューのその日に、今した変更だけを行う（その前の「今日だけ」の変更は入れない）
+function applyToDay(index, op, date) {
+  // index は種目が空の日を除いた番号なので、同じ数え方で元の日を探す
+  const day = state.menu.custom.filter((d) => (d.items || []).some((it) => it.exercise))[index];
+  if (!day) return;
+  const { extra, ...item } = op.item || {};
+  if (op.type === 'delete') {
+    const rest = day.items.filter((it) => it.exercise !== op.from);
+    if (rest.some((it) => it.exercise)) day.items = rest;
+  } else if (op.type === 'replace') {
+    const list = day.items.filter((it) => it.exercise !== item.exercise);
+    const i = list.findIndex((it) => it.exercise === op.from);
+    if (i >= 0) list[i] = item; else list.push(item);
+    day.items = list;
+  } else if (op.type === 'add') {
+    if (!day.items.some((it) => it.exercise === item.exercise)) day.items.push(item);
+  } else if (op.type === 'move') {
+    // 両方にある種目だけを、今日の順番に並べ替える
+    const shared = op.order.map((n) => day.items.find((it) => it.exercise === n)).filter(Boolean);
+    day.items = day.items.map((it) => (shared.includes(it) ? null : it));
+    day.items = day.items.map((it) => it || shared.shift());
+  }
+  // 元のメニューと同じになったら、その日だけの編集は要らない
+  const edit = state.menu.edits?.[date];
+  if (edit && !state.menu.extras?.[date] && edit.items.map((it) => it.exercise).join('|') === day.items.map((it) => it.exercise).join('|')) dropMenuEdit(date);
 }
 
 // 選んでいた種目を変えたときは、変えたあとの種目を選ぶ。消したときは、まだ終わっていない最初の種目にする
 function afterMenuEdit(name) {
-  closeMenuEdit();
   const now = $('#exercise-select').value;
   const items = currentMenu()?.items || [];
   const next = name || (items.some((it) => it.exercise === now) ? now : nextMenuExercise() || now);
@@ -629,17 +619,196 @@ function afterMenuEdit(name) {
   renderLog({ keepInputs: true });
 }
 
-$('#me-add').addEventListener('change', (e) => {
-  if (!e.target.value) return;
-  meRows.push({ from: null, exercise: e.target.value, sets: 3, reps: null });
-  renderMenuEdit();
-});
-$('#me-save-day').addEventListener('click', () => saveMenuEdit(false));
-$('#me-save-always').addEventListener('click', () => saveMenuEdit(true));
-$('#me-reset').addEventListener('click', () => { dropMenuEdit(meDate); save(); afterMenuEdit(); });
-$('#me-cancel').addEventListener('click', closeMenuEdit);
-$('#fc-edit').addEventListener('click', openMenuEdit);
-$('#menu-edit').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenuEdit(); });
+function deleteMenuItem(name) {
+  const items = itemsNow();
+  if (items.length <= 1) { showToast('最後の1つは消せません'); return; }
+  const it = items.find((x) => x.exercise === name);
+  editMenu(items.filter((x) => x !== it), `「${name}」を消しました`, { type: 'delete', from: name, extra: it.extra });
+}
+function moveMenuItem(from, to) {
+  const items = itemsNow();
+  if (from === to || to < 0 || to >= items.length) return;
+  const [it] = items.splice(from, 1);
+  items.splice(to, 0, it);
+  editMenu(items, '順番を変えました', { type: 'move', order: items.map((x) => x.exercise), extra: it.extra });
+}
+
+// ---- 種目を選ぶ画面（name：変える種目。null のときは足す） ----
+let picking = null;
+function openPicker(name = null) {
+  hideToast();
+  picking = { name, muscle: name ? primaryOf(state.exercises.find((e) => e.name === name) || {}) : null };
+  $('#me-title').textContent = name ? `「${name}」を変える` : '種目を足す';
+  $('#me-search').value = '';
+  $('#me-delete').classList.toggle('hidden', !name);
+  $('#me-reset').classList.toggle('hidden', !!name || !state.menu.edits?.[dateInput.value || today()]);
+  renderPicker();
+  $('#menu-edit').classList.remove('hidden');
+  $('#me-list').scrollTop = 0;
+  $('#me-title').focus();
+}
+function closePicker() { $('#menu-edit').classList.add('hidden'); picking = null; }
+
+function pickExercise(name) {
+  const { name: from } = picking;
+  closePicker();
+  const items = itemsNow();
+  const i = items.findIndex((x) => x.exercise === from);
+  if (i >= 0) {
+    items[i] = { ...items[i], exercise: name };
+    editMenu(items, `「${name}」に変えました`, { type: 'replace', from, item: items[i], extra: items[i].extra });
+  } else {
+    const item = { exercise: name, sets: 3 };
+    editMenu([...items, item], `「${name}」を足しました`, { type: 'add', item });
+  }
+}
+
+function renderPicker() {
+  const q = $('#me-search').value.trim();
+  const used = new Set(itemsNow().map((x) => x.exercise));
+  const found = exerciseMatches(q).filter((ex) => !used.has(ex.name));
+  const row = (label, onclick, meta = '') => el('li', {}, el('button', { type: 'button', onclick }, el('span', { class: 'opt-name' }, label), el('span', { class: 'opt-meta' }, meta)));
+  // 変えるときは、同じ部位の種目を先に出す
+  const groups = new Map(picking.muscle ? [[picking.muscle, []]] : []);
+  found.forEach((ex) => {
+    const m = primaryOf(ex) || '';
+    if (!groups.has(m)) groups.set(m, []);
+    groups.get(m).push(ex);
+  });
+  const rows = [...groups].filter(([, list]) => list.length).flatMap(([m, list]) => [
+    el('li', { class: 'me-group' }, MUSCLES[m] || 'その他'),
+    ...list.map((ex) => row(ex.name, () => pickExercise(ex.name), TYPE_LABEL[ex.type] || (ex.custom ? '自分で追加' : ''))),
+  ]);
+  if (q && !state.exercises.some((e) => norm(e.name) === norm(q))) {
+    rows.push(row(`＋「${q}」を新しく追加`, () => {
+      // 新しい種目は、鍛える部位を選んでから加える
+      $('#me-list').replaceChildren(el('li', { class: 'me-group' }, `「${q}」で主に鍛える部位は？`),
+        ...Object.entries(MUSCLES).map(([m, label]) => row(label, () => {
+          state.exercises.push({ name: q, muscles: { [m]: 1 }, custom: true });
+          pickExercise(q);
+        })));
+      $('#me-list').scrollTop = 0;
+    }));
+  }
+  $('#me-list').replaceChildren(...(rows.length ? rows : [el('li', { class: 'me-group' }, 'もうメニューに入っています')]));
+}
+
+$('#me-search').addEventListener('input', renderPicker);
+$('#me-delete').addEventListener('click', () => { const { name } = picking; closePicker(); deleteMenuItem(name); });
+$('#me-reset').addEventListener('click', () => { closePicker(); dropMenuEdit(dateInput.value || today()); save(); afterMenuEdit(); });
+$('#me-cancel').addEventListener('click', closePicker);
+$('#menu-edit').addEventListener('click', (e) => { if (e.target.id === 'menu-edit') closePicker(); });
+$('#menu-edit').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
+$('#fc-add').addEventListener('click', () => openPicker());
+
+// ---- 指で動かす ----
+const EDIT_HINT_KEY = 'will-edit-hint';
+const showEditHint = () => { try { return localStorage.getItem(EDIT_HINT_KEY) !== '1'; } catch { return true; } };
+const EDIT_HINT = '≡ を上下に動かすと順番、押すと変更。種目を左にすべらせると削除。';
+
+// ≡：上下に動かすと並べ替え、押すと変更。キーボードは ↑↓ で並べ替え
+function dragHandle(name, i) {
+  const btn = el('button', {
+    type: 'button', class: 'drag', 'aria-label': `${name}を変える・並べ替える（上下キーで移動）`,
+    onclick: () => { if (!justGestured()) openPicker(name); },
+    onkeydown: (e) => {
+      const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const id = btn.closest('ul').id;
+      moveMenuItem(i, i + d);
+      const list = id ? $(`#${id}`) : $('#menu-card .menu-list');
+      list?.children[Math.max(0, Math.min(list.children.length - 1, i + d))]?.querySelector('.drag')?.focus();
+    },
+  }, icon('grip'));
+  btn.addEventListener('pointerdown', (down) => {
+    if (down.button) return;
+    const li = btn.closest('li');
+    const rows = [...li.parentElement.children];
+    const scroller = li.closest('.focus') || document.scrollingElement;
+    const boxes = rows.map((r) => r.getBoundingClientRect());
+    const gap = rows.length > 1 ? boxes[1].top - boxes[0].bottom : 0;
+    const startScroll = scroller.scrollTop;
+    let y = down.clientY, to = i, moving = false, raf = 0;
+    try { btn.setPointerCapture(down.pointerId); } catch { /* 無視 */ }
+    const place = () => {
+      // 画面の端まで動かしたら、画面も送る
+      const edge = y < 90 ? -8 : y > innerHeight - 110 ? 8 : 0;
+      if (edge) scroller.scrollTop += edge;
+      const lo = boxes[0].top - boxes[i].top, hi = boxes.at(-1).bottom - boxes[i].bottom;
+      const dy = Math.max(lo, Math.min(hi, y - down.clientY + scroller.scrollTop - startScroll));
+      const top = boxes[i].top + dy, bottom = boxes[i].bottom + dy;
+      to = i;
+      while (to < rows.length - 1 && bottom > (boxes[to + 1].top + boxes[to + 1].bottom) / 2) to++;
+      while (to > 0 && to <= i && top < (boxes[to - 1].top + boxes[to - 1].bottom) / 2) to--;
+      rows.forEach((r, k) => {
+        const shift = k > i && k <= to ? -1 : k < i && k >= to ? 1 : 0;
+        r.style.transform = k === i ? `translateY(${dy}px)` : shift ? `translateY(${shift * (boxes[i].height + gap)}px)` : '';
+      });
+      raf = requestAnimationFrame(place);
+    };
+    const move = (e) => {
+      y = e.clientY;
+      if (!moving && Math.abs(y - down.clientY) > 5) {
+        moving = true;
+        li.parentElement.classList.add('sorting');
+        li.classList.add('dragging');
+        navigator.vibrate?.(10);
+        place();
+      }
+    };
+    const end = (e) => {
+      cancelAnimationFrame(raf);
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((t, k) => btn.removeEventListener(t, [move, end, end][k]));
+      if (!moving) return;
+      gestureAt = Date.now();
+      li.parentElement?.classList.remove('sorting');
+      li.classList.remove('dragging');
+      rows.forEach((r) => { r.style.transform = ''; });
+      if (e.type === 'pointerup') moveMenuItem(i, to);
+    };
+    btn.addEventListener('pointermove', move);
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+  });
+  return btn;
+}
+
+// 左にすべらせて削除（縦に動かしたときは、ふつうに画面を送る）
+function swipeToDelete(li, name) {
+  li.classList.add('swipe');
+  li.addEventListener('pointerdown', (down) => {
+    if (down.button || down.target.closest('.drag')) return;
+    let dx = 0, on = false;
+    const move = (e) => {
+      const x = e.clientX - down.clientX;
+      if (!on && x < -12 && Math.abs(x) > Math.abs(e.clientY - down.clientY) * 1.5) {
+        on = true;
+        try { li.setPointerCapture(down.pointerId); } catch { /* 無視 */ }
+      }
+      if (!on) return;
+      dx = Math.min(0, Math.max(-160, x));
+      li.style.setProperty('--sx', `${dx}px`);
+      li.classList.toggle('will-delete', dx < -90);
+    };
+    const end = (e) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      if (!on) return;
+      gestureAt = Date.now();
+      li.style.removeProperty('--sx');
+      li.classList.remove('will-delete');
+      if (e.type === 'pointerup' && dx < -90) deleteMenuItem(name);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  });
+  // すべらせた直後の「押した」で、種目が選ばれないようにする
+  li.addEventListener('click', (e) => { if (justGestured()) { e.preventDefault(); e.stopPropagation(); } }, true);
+  return li;
+}
 
 // −／＋ボタン（重量は 20kg 未満なら 1kg 刻み）
 document.querySelectorAll('.step').forEach((b) => b.addEventListener('click', () => {
@@ -1457,14 +1626,17 @@ function renderFocus() {
   if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
   $('#fc-log').textContent = ex.sides ? `${side}を記録して休憩` : '記録して休憩';
 
-  $('#fc-edit').classList.toggle('hidden', !menu);
-  $('#fc-list').replaceChildren(...(menu?.items || []).map((it) => {
+  $('#fc-add').classList.toggle('hidden', !menu);
+  $('#fc-hint').classList.toggle('hidden', !menu || !showEditHint());
+  $('#fc-hint').textContent = EDIT_HINT;
+  $('#fc-list').replaceChildren(...(menu?.items || []).map((it, k) => {
     const d = doneSets(date, it.exercise);
     const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
-    return el('li', { class: cls },
+    return swipeToDelete(el('li', { class: cls },
       el('button', { type: 'button', onclick: () => setExercise(it.exercise) },
         el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise),
-        el('span', { class: 'fc-count' }, `${d}/${it.sets}`)));
+        el('span', { class: 'fc-count' }, `${d}/${it.sets}`)),
+      dragHandle(it.exercise, k)), it.exercise);
   }));
 }
 

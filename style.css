@@ -960,14 +960,44 @@ body, .focus {
 .pb-text span.wrap { white-space: normal; }
 
 /* 今日の種目の編集 */
-.menu-edit { width: 100%; min-height: 44px; margin: 8px 0 0; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--border); }
+.menu-edit { width: 100%; min-height: 44px; margin: 8px 0 0; font-size: 14px; color: var(--muted); background: none; border: 1px dashed var(--border); }
 .focus > .menu-edit { max-width: 520px; margin: 0 auto; }
-#menu-edit h2:focus { outline: none; }
-#menu-edit .sheet > button { width: 100%; margin-top: 8px; }
-.me-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
-.me-list li { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px 44px; gap: 6px; }
-.me-list select { margin: 0; min-width: 0; padding-left: 10px; text-overflow: ellipsis; }
-.me-list button { min-height: 44px; padding: 0; }
-.me-list button:disabled { opacity: 0.3; }
-.me-list .me-del { color: var(--accent-strong); }
+.fc-hint { max-width: 520px; width: 100%; margin: -8px auto 0; }
+.drag { flex: none; width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--muted); touch-action: none; cursor: grab; }
+.drag .icon { width: 20px; height: 20px; }
+.menu-item, .fc-list li { position: relative; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.menu-item .menu-pick, .fc-list li button:not(.drag) { touch-action: pan-y; }
+.fc-list li { display: flex; border-bottom: 1px solid var(--border); }
+.fc-list li button { border-bottom: 0; }
+.fc-list li .drag { width: 44px; justify-content: center; }
+.swipe > * { transform: translateX(var(--sx, 0)); }
+.swipe::after {
+  content: "削除"; position: absolute; top: 0; bottom: 0; right: 0; width: calc(var(--sx, 0px) * -1); overflow: hidden; white-space: nowrap;
+  display: grid; place-items: center; border-radius: 8px; background: rgba(227, 19, 44, 0.35); color: #fff; font-weight: 700;
+}
+.swipe.will-delete::after { background: var(--accent); }
+.sorting > li { transition: transform 0.15s; }
+.sorting > li.dragging { transition: none; z-index: 2; background: var(--card-2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+.sorting .drag { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .sorting > li { transition: none; } }
 #menu-edit { z-index: 16; }
+#menu-edit .sheet { display: flex; flex-direction: column; height: 82vh; height: 82dvh; }
+#menu-edit .sheet > button { width: 100%; margin-top: 8px; flex: none; }
+#me-delete { color: var(--accent-strong); }
+.me-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.me-head h2 { margin: 0; overflow-wrap: anywhere; }
+.me-head h2:focus { outline: none; }
+.me-head .icon-btn { flex: none; }
+.me-list { list-style: none; margin: 8px 0 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.me-list button { width: 100%; min-height: 48px; justify-content: space-between; gap: 8px; padding: 8px 4px; background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; text-align: left; }
+.me-list .opt-name { font-weight: 700; }
+.me-list .opt-meta { font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.me-group { padding: 14px 4px 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.edit-toast {
+  position: fixed; z-index: 17; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top));
+  width: min(480px, calc(100% - 24px)); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 8px; padding: 10px 14px;
+  border-radius: 12px; background: #26262B; border: 1px solid #3A3A42; color: #fff; font-size: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.edit-toast.hidden { display: none; }
+.edit-toast span { flex: 1 1 100%; overflow-wrap: anywhere; }
+.edit-toast button { width: auto; min-height: 44px; padding: 4px 12px; background: none; border: 0; color: var(--accent-strong); font-size: 14px; font-weight: 700; }

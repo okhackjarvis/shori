@@ -490,6 +490,7 @@ function menuItem(it, t, map) {
   return {
     slot: null, label: MUSCLES[muscle] || '自分の種目', exercise: it.exercise,
     sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
+    extra: !!it.extra, // その日だけ足した種目
   };
 }
 
@@ -504,7 +505,7 @@ function buildCustomMenu(state, date) {
   const edit = state.menu?.edits?.[date];
   const base = edit?.items?.length ? edit.items : day.items;
   const have = new Set([...base.map((it) => it.exercise), ...(edit?.seen || [])]);
-  const all = [...base, ...(extra?.items || []).filter((it) => !have.has(it.exercise))];
+  const all = [...base, ...(extra?.items || []).filter((it) => !have.has(it.exercise)).map((it) => ({ ...it, extra: true }))];
   const items = all.map((it) => menuItem(it, t, map));
   const title = extra?.items?.length ? `${day.name}＋${extra.name || '追加'}` : day.name;
   return { title, split: 'custom', index, days: days.map((d) => d.name), items };
