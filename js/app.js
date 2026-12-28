@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -546,7 +546,7 @@ let toastTimer = null;
 let gestureAt = 0; // 指で動かし終えた時刻（直後に届く「押した」を無視するため）
 const justGestured = () => Date.now() - gestureAt < 400;
 const dayWord = () => ((dateInput.value || today()) === today() ? '今日' : 'この日');
-const itemsNow = () => (currentMenu()?.items || []).map((it) => ({ exercise: it.exercise, sets: it.sets, ...(it.ownReps ? { reps: it.ownReps } : {}), ...(it.extra ? { extra: true } : {}) }));
+const itemsNow = () => (currentMenu()?.items || []).map((it) => ({ exercise: it.exercise, sets: it.sets, ...(it.ownReps ? { reps: it.ownReps } : {}), ...(it.extra ? { extra: true } : {}), ...(it.top ? { top: true } : {}) }));
 
 function dropMenuEdit(date) {
   if (state.menu.edits?.[date]) delete state.menu.edits[date];
@@ -569,7 +569,7 @@ function editMenu(items, text, op) {
   const undo = ['元に戻す', () => { state.menu = JSON.parse(before); save(); afterMenuEdit(); }];
   // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
   if (m.split === 'custom') state.menu.overrides = { ...state.menu.overrides, [date]: m.index };
-  state.menu.edits = { ...state.menu.edits, [date]: { items, seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
+  state.menu.edits = { ...state.menu.edits, [date]: { items, also: [...(state.menu.edits?.[date]?.also || []), ...(op.also ?? [])], seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
   save();
   try { localStorage.setItem(EDIT_HINT_KEY, '1'); } catch { /* 無視 */ }
   afterMenuEdit(op.type === 'replace' && $('#exercise-select').value === op.from ? op.item.exercise : null);
@@ -656,7 +656,7 @@ function pickExercise(name) {
   const items = itemsNow();
   const i = items.findIndex((x) => x.exercise === from);
   if (i >= 0) {
-    const { reps, ...rest } = items[i];
+    const { reps, top, ...rest } = items[i]; // トップセット方式は、元の種目だけのもの
     const r = swapReps(state, from, name, reps);
     items[i] = { ...rest, exercise: name, ...(r ? { reps: r } : {}) };
     editMenu(items, `「${name}」に変えました`, { type: 'replace', from, item: items[i], extra: items[i].extra });
@@ -664,6 +664,17 @@ function pickExercise(name) {
     const item = { exercise: name, sets: 3 };
     editMenu([...items, item], `「${name}」を足しました`, { type: 'add', item });
   }
+}
+
+// 胸の日に背中もやるときなど、ほかの日の種目をまとめて最後に足す（いつも、その日だけの変更）
+function addDay(d) {
+  closePicker();
+  const add = d.items.map(({ exercise, sets, reps, top }) => ({ exercise, sets: sets || 3, ...(reps ? { reps } : {}), ...(top ? { top } : {}), extra: true }));
+  editMenu([...itemsNow(), ...add], `「${d.name}」を足しました`, { type: 'day', extra: true, also: d.index == null ? [] : [d.index] });
+  // 今の種目がもう終わっていたら、足した種目に進む
+  const date = dateInput.value || today();
+  const now = $('#exercise-select').value;
+  if (doneSets(date, now) >= (plannedSetsFor(now) || 0)) { const next = nextMenuExercise(); if (next) setExercise(next); }
 }
 
 function renderPicker() {
@@ -694,6 +705,14 @@ function renderPicker() {
     ...list.map(exRow),
   ]);
   if (best.length) rows.unshift(el('li', { class: 'me-group' }, '代わりにおすすめ（右は今日の目標）'), ...best.map(exRow));
+  const others = q || picking.name ? [] : otherDays(state, dateInput.value || today());
+  if (others.length) {
+    rows.unshift(el('li', { class: 'me-group' }, 'ほかの日をまとめて足す'), ...others.map((d) => {
+      const li = row(`＋ ${d.name}`, () => addDay(d), d.items.map((it) => it.exercise).join('、'));
+      li.classList.add('me-day');
+      return li;
+    }));
+  }
   if (q && !state.exercises.some((e) => norm(e.name) === norm(q))) {
     rows.push(row(`＋「${q}」を新しく追加`, () => {
       // 新しい種目は、鍛える部位を選んでから加える
@@ -1018,7 +1037,7 @@ $('#add-set-form').addEventListener('submit', (e) => {
 // セットのあとの休憩。トップセット方式の種目（ベンチなど）は、トップのあと5分・バックオフのあと3分30秒
 function setRest(name, date) {
   const m = currentMenu();
-  const item = m?.split === 'custom' ? state.menu.custom?.[m.index]?.items?.find((it) => it.exercise === name) : null;
+  const item = m?.items.find((it) => it.exercise === name);
   if (item?.top) return workSets(state.workouts[date]).filter((x) => x.exercise === name).length <= 1 ? 300 : 210;
   return restFor(state, name);
 }
@@ -1496,7 +1515,73 @@ function restoreTimer() {
   } else { T.running = false; T.remaining = Math.max(0, t.remaining || 0); }
   renderTimer();
 }
+// ---- 裏側での通知：アプリを閉じている間は時計が止まるので、終わる時刻をサーバーに預けて知らせてもらう ----
+const BG_KEY = 'will-bg-alarm'; // この端末の通知の登録（端末ごとの設定なので、記録とは別にしまう）
+const bgSub = () => { try { return JSON.parse(localStorage.getItem(BG_KEY) || 'null'); } catch { return null; } };
+let alarmWant = null, alarmSent = null, alarmBusy = false;
+function syncAlarm() {
+  const left = (T.endAt - Date.now()) / 1000;
+  // アプリを開いたまま終わるときは、いつもの音だけにする（終わる6秒前に、預けた通知を取り消す）
+  const on = T.running && bgSub() && user && left > (document.visibilityState === 'visible' ? 6 : 0);
+  const want = on ? `${Math.round(T.endAt)}|${T.label}` : null;
+  if (want === alarmWant) return;
+  alarmWant = want;
+  sendAlarm();
+}
+async function sendAlarm() {
+  if (alarmBusy || !user) return;
+  alarmBusy = true;
+  // 送っている間に変わったら、最後の状態まで送り直す
+  while (alarmSent !== alarmWant) {
+    const want = alarmWant;
+    try {
+      if (want) await cloud.setAlarm(user.id, Number(want.split('|')[0]), want.slice(want.indexOf('|') + 1), bgSub());
+      else await cloud.clearAlarm(user.id);
+    } catch { /* 電波がないときなど。次にタイマーを動かしたときにまた送る */ }
+    alarmSent = want;
+  }
+  alarmBusy = false;
+}
+document.addEventListener('visibilitychange', () => {
+  syncAlarm();
+  if (document.visibilityState === 'visible') navigator.serviceWorker?.ready.then((r) => r.getNotifications({ tag: 'rest' })).then((l) => l.forEach((n) => n.close())).catch(() => {});
+});
+
+const bytesOf = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function enableBgAlarm() {
+  if (!('PushManager' in window) || !('Notification' in window)) throw new Error('iPhone では、共有ボタン →「ホーム画面に追加」で入れたアイコンから開いたときだけ使えます。');
+  if (!user) throw new Error('先に、下の「アカウント」で始めてください（終わる時刻をサーバーに預けるため）。');
+  // 許可の確認は、押した直後でないと出せないので最初に聞く
+  if (await Notification.requestPermission() !== 'granted') throw new Error('通知が許可されていません。スマホの設定 → 通知 → WILL でオンにしてください。');
+  let key;
+  try { key = await cloud.alarmKey(); } catch { throw new Error('通知のサーバーにつながりませんでした。サーバーの準備がまだか、電波の問題です。'); }
+  const reg = await navigator.serviceWorker.ready;
+  await (await reg.pushManager.getSubscription())?.unsubscribe();
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesOf(key) });
+  localStorage.setItem(BG_KEY, JSON.stringify(sub));
+}
+async function disableBgAlarm() {
+  localStorage.removeItem(BG_KEY);
+  syncAlarm();
+  await (await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription())?.unsubscribe();
+}
+$('#opt-bg').addEventListener('change', async (e) => {
+  const box = e.target, msg = $('#bg-msg');
+  box.disabled = true;
+  msg.textContent = '';
+  try {
+    if (box.checked) { await enableBgAlarm(); msg.textContent = 'オンにしました。「通知を試す」を押して、すぐ画面を消してみてください。'; } else await disableBgAlarm();
+  } catch (err) { box.checked = !!bgSub(); msg.textContent = err.message; }
+  box.disabled = false;
+  $('#bg-test').classList.toggle('hidden', !bgSub());
+});
+$('#bg-test').addEventListener('click', () => {
+  startTimer(20, '通知のテスト');
+  $('#bg-msg').textContent = '20秒後に届きます。今すぐ画面を消すか、別のアプリに切り替えてください。';
+});
+
 function renderTimer() {
+  syncAlarm();
   saveTimer.pending || queueMicrotask(() => { saveTimer.pending = false; saveTimer(); });
   saveTimer.pending = true;
   const box = $('#timer');
@@ -1576,6 +1661,7 @@ function adjustTimer(delta) {
 
 function stopTimer() {
   T.running = false;
+  syncAlarm();
   clearInterval(T.tick);
   releaseWake();
   $('#timer').classList.add('hidden');
@@ -1590,19 +1676,52 @@ function stopTimer() {
 const FOCUS_KEY = 'will-focus';
 let lastLogged = null; // 直前に記録したセット（押しまちがえたときに取り消すため）
 
-// できた回数のボタン。入力欄の回数（ふつうは前回の回数）の前後を6つ並べ、押すとその回数で記録する。ほかの回数は「他」で欄を出して入れる
-function renderQuickReps(goal) {
-  const base = parseInt($('#reps').value, 10) || goal || 10;
-  const from = Math.max(1, base - 2);
-  $('#fc-quick').replaceChildren(...Array.from({ length: 6 }, (_, i) => from + i).map((n) =>
-    el('button', { type: 'button', class: n === base ? 'on' : '', 'aria-label': `${n}回で記録`, onclick: () => logReps(n) }, String(n))),
-  el('button', { type: 'button', class: 'other', 'aria-label': 'ほかの回数を入れる', onclick: () => { showRepsRow(true); $('#fc-reps').focus(); } }, '他'));
+// 記録のボタン。大きく出ている回数（前回の回数など）のまま押せば記録、
+// 違う回数だったときは、左右にすべらせて合わせて離すと記録（小さなボタンを狙わなくてよいように）
+let focusGoal = null;
+const shownReps = () => parseInt($('#reps').value, 10) || focusGoal || 10;
+function renderLogLabel(n = shownReps(), sub = '') {
+  $('#fc-log').replaceChildren(
+    el('span', { class: 'fl-arrow', 'aria-hidden': 'true' }, '‹'),
+    el('span', { class: 'fl-main' },
+      el('span', { class: 'fl-num' }, currentExercise().sides ? el('small', {}, `${side} `) : null, `${n}`, el('small', {}, '回')),
+      el('span', { class: 'fl-sub' }, sub || '押すと記録・横にすべらせて回数を変える')),
+    el('span', { class: 'fl-arrow', 'aria-hidden': 'true' }, '›'));
+  $('#fc-log').setAttribute('aria-label', `${currentExercise().sides ? `${side}を` : ''}${n}回で記録して休憩`);
 }
-// 赤いボタンには、押すと何回で記録されるかを出す
-function renderLogLabel() {
-  const n = parseInt($('#reps').value, 10);
-  $('#fc-log').textContent = `${currentExercise().sides ? `${side}を` : ''}${n >= 1 ? `${n}回で` : ''}記録して休憩`;
-}
+const SLIDE = 22; // 何 px すべらせたら1回変わるか
+$('#fc-log').addEventListener('pointerdown', (down) => {
+  if (down.button) return;
+  const btn = $('#fc-log'), base = shownReps();
+  let on = false, n = base;
+  const move = (e) => {
+    const dx = e.clientX - down.clientX;
+    if (!on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - down.clientY)) {
+      on = true;
+      btn.classList.add('sliding');
+      try { btn.setPointerCapture(down.pointerId); } catch { /* 無視 */ }
+    }
+    if (!on) return;
+    const next = Math.max(1, base + Math.round(dx / SLIDE));
+    if (next !== n) navigator.vibrate?.(5);
+    n = next;
+    renderLogLabel(n, Math.abs(e.clientY - down.clientY) > 90 ? '離すとやめる' : '離すと記録');
+  };
+  const end = (e) => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    if (!on) return;
+    gestureAt = Date.now(); // 直後の「押した」で2回記録しない
+    btn.classList.remove('sliding');
+    if (e.type === 'pointerup' && Math.abs(e.clientY - down.clientY) <= 90) logReps(n);
+    renderLogLabel();
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+});
+$('#fc-type').addEventListener('click', () => { showRepsRow($('.fc-reps').classList.contains('hidden')); $('#fc-reps').focus(); });
 const showRepsRow = (on) => $('.fc-reps').classList.toggle('hidden', !on);
 let quickAt = 0;
 function logReps(n) {
@@ -1716,7 +1835,7 @@ function renderFocus() {
 
   if (document.activeElement !== $('#fc-weight')) $('#fc-weight').value = $('#weight').value;
   if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
-  renderQuickReps(goal?.reps);
+  focusGoal = goal?.reps;
   renderUndo();
   renderLogLabel();
 
@@ -1762,13 +1881,7 @@ document.querySelectorAll('#fc-sides button').forEach((b) => b.addEventListener(
 $('#fc-warmup').addEventListener('click', () => $('#warmup-done').click());
 // 数字を直接打ったときは、ふだんの入力欄にもそのまま入れる
 ['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; renderLogLabel(); }));
-$('#fc-log').addEventListener('click', () => {
-  // 空欄のまま押したときは、この画面の入力欄に戻す（ふだんの画面の注意は見えないため）
-  const empty = ['weight', 'reps'].find((k) => $(`#${k}`).value === '');
-  if (empty === 'reps') showRepsRow(true);
-  if (empty) { $(`#fc-${empty}`).focus(); return; }
-  $('#add-set-form').requestSubmit();
-});
+$('#fc-log').addEventListener('click', () => { if (!justGestured()) logReps(shownReps()); });
 $('#fc-undo').addEventListener('click', undoLast);
 $('#fc-dial').addEventListener('click', () => {
   if (T.running) pauseTimer();
@@ -2277,6 +2390,8 @@ function renderSettings() {
 }
 
 function renderTimerSettings() {
+  $('#opt-bg').checked = !!bgSub();
+  $('#bg-test').classList.toggle('hidden', !bgSub());
   for (const [id, key] of [['#opt-sound', 'sound'], ['#opt-vibe', 'vibe'], ['#opt-warn', 'warn'], ['#opt-warmup', 'warmup']]) {
     $(id).checked = state.settings[key] !== false;
   }

@@ -475,6 +475,7 @@ export function chooseForSlot(state, slotKey) {
 // state.menu.custom = [{ name, items: [{ exercise, sets, reps?: [lo, hi] }] }]（並び順に回す）
 // state.menu.overrides = { 'YYYY-MM-DD': 日の番号 }（その日だけ手で選んだ日）
 // state.menu.edits = { 'YYYY-MM-DD': { items: [{ exercise, sets, reps? }], seen: [種目名] } }（その日だけ編集した種目と順番。
+//   also はまとめて足した日の番号。
 //   seen は編集したときにあった extras の種目。編集のあとに届いた extras だけを足すために覚えておく）
 // 種目名が空の行（入力途中）は除く
 export const customDays = (state) => (state.menu?.split === 'custom'
@@ -507,9 +508,42 @@ export function customDayIndex(state, date = today()) {
   const past = Object.keys(state.workouts).filter((d) => d < date).sort().reverse();
   for (const d of past) {
     const i = customDayOf(state, days, d);
-    if (i != null) return (i + 1) % days.length;
+    if (i == null) continue;
+    // 胸の日に背中もやったときは、次に背中の日を出さずに、その先へ進む
+    for (let k = 1; k < days.length; k++) {
+      const next = (i + k) % days.length;
+      if (!alsoDone(state, days, d, i, next)) return next;
+    }
+    return (i + 1) % days.length;
   }
   return 0;
+}
+
+// date に、本来の日（own）のほかに day の日もやったか。
+// まとめて足した日は1種目でも記録があれば、そうでなければその日だけの種目を半分以上記録していれば「やった」とみなす
+function alsoDone(state, days, date, own, day) {
+  const done = new Set(workSets(state.workouts[date]).map((s) => s.exercise));
+  const ownNames = new Set(days[own].items.map((it) => it.exercise));
+  const only = days[day].items.map((it) => it.exercise).filter((n) => !ownNames.has(n));
+  const hit = only.filter((n) => done.has(n)).length;
+  return hit > 0 && ((state.menu.edits?.[date]?.also || []).includes(day) || hit * 2 >= only.length);
+}
+
+// 今日のメニューにまとめて足せる、ほかの日（胸の日に背中の日を足すなど）。もう入っている種目は除く
+export function otherDays(state, date = today()) {
+  const menu = buildMenu(state, date);
+  const have = new Set(menu.items.map((it) => it.exercise));
+  let list;
+  if (menu.split === 'custom') {
+    list = customDays(state).map((d, index) => ({ index, name: d.name, items: d.items })).filter((d) => d.index !== menu.index);
+  } else {
+    const sets = state.profile.experience === 'beginner' ? 2 : 3;
+    list = SPLITS[menu.split].days.filter(([name]) => name !== menu.title).map(([name, slots]) => ({
+      index: null, name,
+      items: slots.map((k) => chooseForSlot(state, k)).filter(Boolean).map((c) => ({ exercise: c.exercise, sets })),
+    }));
+  }
+  return list.map((d) => ({ ...d, items: d.items.filter((it) => !have.has(it.exercise)) })).filter((d) => d.items.length);
 }
 
 // メニューの1項目（自分で決めた種目・その日だけ編集した種目）
@@ -519,6 +553,7 @@ function menuItem(it, t, map) {
     slot: null, label: MUSCLES[muscle] || '自分の種目', exercise: it.exercise,
     sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
     extra: !!it.extra, // その日だけ足した種目
+    top: !!it.top, // トップセット方式
   };
 }
 
@@ -535,7 +570,9 @@ function buildCustomMenu(state, date) {
   const have = new Set([...base.map((it) => it.exercise), ...(edit?.seen || [])]);
   const all = [...base, ...(extra?.items || []).filter((it) => !have.has(it.exercise)).map((it) => ({ ...it, extra: true }))];
   const items = all.map((it) => menuItem(it, t, map));
-  const title = extra?.items?.length ? `${day.name}＋${extra.name || '追加'}` : day.name;
+  // まとめて足した日（背中など）は、その種目が残っているあいだ名前にも出す
+  const also = (edit?.also || []).filter((i) => days[i]?.items.some((it) => items.some((x) => x.extra && x.exercise === it.exercise)));
+  const title = [day.name, ...also.map((i) => days[i].name), ...(extra?.items?.length ? [extra.name || '追加'] : [])].join('＋');
   return { title, split: 'custom', index, days: days.map((d) => d.name), items };
 }
 
@@ -614,7 +651,9 @@ export function setPlan(state, name, date = today(), plannedSets = null, planned
   const first = lastSets[0];
   const rest = lastSets.slice(1);
   // メニューでトップセット方式にした種目（menu.custom の項目に top: true）だけ
-  const item = dayIndex != null ? days[dayIndex]?.items.find((it) => it.exercise === name) : null;
+  // その日に足した種目は、その日の編集のほうにある
+  const byName = (it) => it.exercise === name;
+  const item = dayIndex != null ? days[dayIndex]?.items.find(byName) || state.menu?.edits?.[date]?.items?.find(byName) : null;
   if (item?.top && rest.length && rest.every((x) => x.weight < first.weight) && lo < hi) {
     // トップセット＋バックオフ：1セット目は重く少ない回数（範囲の下限）、残りは軽く多い回数（上限）
     const bw = Math.max(...rest.map((x) => x.weight));

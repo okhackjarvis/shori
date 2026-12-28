@@ -1009,12 +1009,7 @@ body, .focus {
 /* できた回数を押して記録 */
 .fc-reps .fc-value input { font-size: 40px; }
 .fc-reps .fc-step { height: 52px; }
-.fc-quick-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
-.fc-quick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.fc-quick button { min-height: 60px; padding: 0; font-family: var(--font-num); font-size: 24px; }
-.fc-quick button.on { border-color: var(--accent); background: var(--accent-soft); }
 .fc-undo { min-height: 44px; font-size: 13px; color: var(--muted); background: none; border: 0; text-decoration: underline; overflow-wrap: anywhere; }
-.fc-quick .other { font-family: var(--font); font-size: 15px; color: var(--muted); }
 .fc-main.locked { pointer-events: none; }
 
 /* 記録タブの切り替え（記録モード／くわしく）。上の帯と下のタブは、どちらの画面でも出したままにする */
@@ -1042,4 +1037,13 @@ body.focus-open main { visibility: hidden; }
 .fc-main .fc-step { height: 56px; }
 .fc-box { padding: 6px 8px; }
 .fc-box-num { font-size: 34px; }
-.fc-quick button { min-height: 56px; }
+.me-list .me-day button { flex-direction: column; align-items: flex-start; gap: 2px; }
+.me-list .me-day .opt-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fc-main .fc-log { min-height: 104px; display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.fl-main { display: grid; justify-items: center; }
+.fl-num { font-family: var(--font-num); font-size: 48px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fl-num small { font-family: var(--font); font-size: 18px; margin: 0 4px; }
+.fl-sub { font-size: 12px; font-weight: 700; opacity: 0.9; }
+.fl-arrow { font-size: 32px; opacity: 0.6; }
+.fc-log.sliding .fl-num { font-size: 60px; }
+.fc-main .fc-log small { color: #fff; }

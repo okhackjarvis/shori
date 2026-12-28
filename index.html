@@ -366,9 +366,12 @@
           <button type="button" id="custom-sound-reset" class="small hidden">いつもの音に戻す</button>
           <input type="file" id="custom-sound" hidden>
           <p class="hint" id="custom-sound-name">休憩終了の音：いつもの音</p>
+          <label class="check"><input type="checkbox" id="opt-bg"> 画面を消しても、別のアプリでも通知する</label>
+          <button type="button" id="bg-test" class="small hidden">通知を試す</button>
+          <p class="hint" id="bg-msg" role="status"></p>
           <label class="check"><input type="checkbox" id="opt-warmup"> 1種目目の前にアップを出す</label>
         </div>
-        <p class="hint">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えると、スマホの仕組みで音が鳴らないことがあります。iPhone はマナーモードだと鳴りません。</p>
+        <p class="hint">タイマー中は画面がつけたままになります。画面を消したり別のアプリに切り替えたときは、上の「通知する」をオンにするとスマホの通知で知らせます（音はスマホの通知音。種目名と終わる時刻をサーバーに預け、送ったら消します）。iPhone はマナーモードだと音は鳴りません。</p>
       </div>
 
       <div class="card" id="account-card"></div>
@@ -538,11 +541,8 @@
         <label class="fc-value"><input type="number" id="fc-reps" inputmode="numeric" step="1" min="1" placeholder="−" aria-label="回数"><small>回</small></label>
         <button type="button" class="fc-step" data-target="reps" data-delta="1" aria-label="回数を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
-      <div class="fc-quick-wrap">
-        <span class="fc-quick-label">できた回数を押すと、そのまま記録</span>
-        <div id="fc-quick" class="fc-quick" role="group" aria-label="できた回数を押して記録"></div>
-      </div>
-      <button type="button" id="fc-log" class="primary fc-log">記録して休憩</button>
+      <button type="button" id="fc-log" class="primary fc-log"></button>
+      <button type="button" id="fc-type" class="fc-undo">回数を数字で打つ</button>
       <button type="button" id="fc-undo" class="fc-undo hidden"></button>
     </div>
     <p id="fc-day" class="fc-day"></p>

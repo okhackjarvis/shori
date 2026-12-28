@@ -1,6 +1,6 @@
 // オフライン対応：通信できるときは最新を取得してキャッシュを更新し、
 // 通信できないときはキャッシュから返す
-const CACHE = 'will-v48';
+const CACHE = 'will-v49';
 const ASSETS = [
   './', 'index.html', 'style.css', 'js/app.js', 'js/science.js',
   'photo.html', 'photo.css', 'photo.js', 'manifest.webmanifest',
@@ -48,4 +48,17 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(request, { ignoreSearch: true })),
   );
+});
+
+// 休憩終了の通知（サーバーから届く）
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* 中身がなくても知らせは出す */ }
+  e.waitUntil(self.registration.showNotification(d.title || '休憩終了', {
+    body: d.body || '次のセットへ', icon: 'icons/icon-192.png', tag: 'rest', renotify: true, vibrate: [300, 150, 300, 150, 500],
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => (all[0] ? all[0].focus() : self.clients.openWindow('./'))));
 });

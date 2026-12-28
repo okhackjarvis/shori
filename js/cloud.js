@@ -149,3 +149,20 @@ export async function deleteAccount() {
   await c.auth.signOut();
   saveCode(null);
 }
+
+// ---------- 休憩終了の通知（アプリを閉じていても届く。supabase/rest-alarm.sql と functions/rest-alarm） ----------
+export async function alarmKey() {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/rest-alarm`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('not ready');
+  return (await res.json()).key;
+}
+export async function setAlarm(userId, fireAt, label, subscription) {
+  const c = await getClient();
+  const { error } = await c.from('rest_alarms').upsert({ user_id: userId, fire_at: new Date(fireAt).toISOString(), label: label.slice(0, 80), subscription });
+  if (error) throw error;
+}
+export async function clearAlarm(userId) {
+  const c = await getClient();
+  const { error } = await c.from('rest_alarms').delete().eq('user_id', userId);
+  if (error) throw error;
+}
