@@ -1016,3 +1016,30 @@ body, .focus {
 .fc-undo { min-height: 44px; font-size: 13px; color: var(--muted); background: none; border: 0; text-decoration: underline; overflow-wrap: anywhere; }
 .fc-quick .other { font-family: var(--font); font-size: 15px; color: var(--muted); }
 .fc-main.locked { pointer-events: none; }
+
+/* 記録タブの切り替え（記録モード／くわしく）。上の帯と下のタブは、どちらの画面でも出したままにする */
+.log-view { display: none; margin: 0; width: 220px; grid-template-columns: 1fr 1fr; }
+.log-view button { min-height: 44px; padding: 0 4px; white-space: nowrap; }
+body[data-tab="log"] .log-view { display: grid; }
+body.focus-open main { visibility: hidden; }
+.focus {
+  z-index: 4;
+  padding-top: calc(var(--topbar-h, 60px) + 12px);
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+.celebrate, .edit-toast { top: calc(var(--topbar-h, 60px) + 6px); }
+@media (max-width: 959px) { body[data-tab="log"] #goal-badge { display: none; } }
+@media (min-width: 960px) { .focus { left: var(--side); padding-bottom: 24px; } }
+/* 休憩中も「記録」のボタンが下に隠れないように、詰めて並べる */
+.fc-day { max-width: 520px; width: 100%; margin: 0 auto -8px; font-size: 13px; }
+.fc-main { gap: 10px; }
+.fc-timer { grid-template-columns: 104px 1fr; padding: 8px 12px; }
+.fc-dial { width: 104px; height: 104px; }
+.fc-t-time { font-size: 32px; }
+.fc-t-side { gap: 4px; }
+.fc-t-state { margin-top: 2px; }
+.fc-t-close { min-height: 32px; padding: 0; }
+.fc-main .fc-step { height: 56px; }
+.fc-box { padding: 6px 8px; }
+.fc-box-num { font-size: 34px; }
+.fc-quick button { min-height: 56px; }

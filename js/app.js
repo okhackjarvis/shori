@@ -191,6 +191,7 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   renderers[name]?.();
   window.scrollTo(0, 0);
+  syncFocus();
 }
 
 function renderGoalBadge() {
@@ -487,10 +488,9 @@ function renderMenu() {
     el('div', { class: 'menu-head' },
       el('h2', {}, icon('target'), '今日のメニュー'),
       el('div', { class: 'menu-head-right' },
-      // まだ終わっていない種目があるときだけ、トレーニング中の画面への入口を出す
       allDone
         ? el('button', { type: 'button', class: 'focus-btn', onclick: copyToday, 'aria-label': '今日の記録をコピーする' }, icon('share-2'), '記録をコピー')
-        : el('button', { type: 'button', class: 'focus-btn', onclick: openFocus, 'aria-label': 'トレーニング中の画面を開く' }, icon('timer'), '記録モード'),
+        : null,
       m.split === 'custom'
         // 自分で決めたメニューは、その日だけ別の日に切り替えられる
         ? el('select', {
@@ -906,8 +906,8 @@ function renderSuggestion({ keepInputs = false } = {}) {
     gradeRef = { prev: plan.last?.[ci] || null, goal: cur };
     if (!keepInputs || done < plan.sets.length) {
       $('#weight').value = cur.weight;
-      // 回数の欄には前回の同じセットの回数を入れておく（前回の記録がなければ目標の回数）
-      $('#reps').value = plan.last?.[ci]?.reps ?? cur.reps;
+      // 回数の欄には前回の同じセットの回数を入れておく（前回になければ今日の直前のセット、それもなければ目標の回数）
+      $('#reps').value = plan.last?.[ci]?.reps ?? todaySets.at(-1)?.reps ?? cur.reps;
     }
     const lastTxt = plan.last.map((x) => `${x.weight === 0 ? '自重' : x.weight}×${x.reps}${Number.isFinite(x.rir) ? `(余力${x.rir})` : ''}`).join('、');
     box.replaceChildren(
@@ -923,7 +923,8 @@ function renderSuggestion({ keepInputs = false } = {}) {
   } else {
     gradeRef = null;
     box.classList.add('hidden');
-    if (!keepInputs) { $('#weight').value = ''; $('#reps').value = ''; }
+    // 初めての種目でも、2セット目からは直前のセットを入れておく
+    if (!keepInputs) { $('#weight').value = todaySets.at(-1)?.weight ?? ''; $('#reps').value = todaySets.at(-1)?.reps ?? ''; }
   }
 
   // 最後のセットかどうか（予定のセット数に届くとき）
@@ -1537,7 +1538,7 @@ function startTimer(sec, label = '休憩') {
   T.tick = setInterval(timerLoop, 200);
   requestWake();
   renderTimer();
-  $('#timer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (!focusOpen()) $('#timer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function pauseTimer() {
@@ -1634,19 +1635,35 @@ function undoLast() {
   renderFocus();
 }
 const focusOpen = () => !$('#focus').classList.contains('hidden');
+let focusOn = false; // 記録タブで「記録モード」を選んでいるか
+let focusScroll = 0;
 
-function openFocus() {
-  $('#focus').classList.remove('hidden');
-  document.body.classList.add('focus-open');
-  try { localStorage.setItem(FOCUS_KEY, '1'); } catch { /* 無視 */ }
-  renderFocus();
-  renderFocusTimer();
+// 記録タブの2つの見せ方（記録モード／くわしく）。上の切り替えはどちらでも同じ場所に出す。
+// ほかのタブを見て戻ってきても、選んでいたほうのまま
+function setFocusMode(on) {
+  focusOn = on;
+  try { on ? localStorage.setItem(FOCUS_KEY, '1') : localStorage.removeItem(FOCUS_KEY); } catch { /* 無視 */ }
+  syncFocus();
 }
-function closeFocus() {
-  $('#focus').classList.add('hidden');
-  document.body.classList.remove('focus-open');
-  try { localStorage.removeItem(FOCUS_KEY); } catch { /* 無視 */ }
+function syncFocus() {
+  const tab = document.querySelector('.tabbar button.on')?.dataset.tab;
+  const show = focusOn && tab === 'log';
+  const box = $('#focus');
+  if (focusOpen()) focusScroll = box.scrollTop;
+  document.body.dataset.tab = tab;
+  document.body.classList.toggle('focus-open', show);
+  document.querySelectorAll('#log-view button').forEach((b) => {
+    const on = (b.dataset.view === 'focus') === focusOn;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  if (show === focusOpen()) return;
+  box.classList.toggle('hidden', !show);
+  if (show) { renderFocus(); renderFocusTimer(); box.scrollTop = focusScroll; }
 }
+document.querySelectorAll('#log-view button').forEach((b) => b.addEventListener('click', () => setFocusMode(b.dataset.view === 'focus')));
+// 上の帯の高さ（ノッチや画面の幅で変わる）を CSS に渡す
+new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`)).observe($('.topbar'));
 
 function renderFocus() {
   if (!focusOpen()) return;
@@ -1762,7 +1779,6 @@ $('#fc-t-minus').addEventListener('click', () => adjustTimer(-15));
 $('#fc-t-plus').addEventListener('click', () => adjustTimer(15));
 $('#fc-t-close').addEventListener('click', stopTimer);
 $('#fc-t-sound').addEventListener('click', () => { ensureAudio(); renderFocusTimer(); });
-$('#fc-close').addEventListener('click', closeFocus);
 $('#fc-copy').addEventListener('click', () => copyToday());
 
 $('#timer-toggle').addEventListener('click', () => (T.running ? pauseTimer() : startTimer()));
@@ -2045,7 +2061,7 @@ function renderHistory() {
       ...[...groupByExercise(workSets(state.workouts[d] || []))].map(([name, list]) => `${name} ${list.filter((x) => x.side !== '右').length}セット`),
       ...(state.cardio[d] || []).map(cardioText),
     ].join('・');
-    return el('button', { type: 'button', class: 'card history-day', onclick: () => { dateInput.value = d; showTab('log'); pickExerciseForDay(); renderLog(); } },
+    return el('button', { type: 'button', class: 'card history-day', onclick: () => { dateInput.value = d; setFocusMode(false); showTab('log'); pickExerciseForDay(); renderLog(); } },
       el('span', { style: 'text-align:left' },
         el('span', { class: 'date', style: 'display:block' }, formatDate(d)),
         el('span', { class: 'summary', style: 'display:block' }, summary),
@@ -2859,7 +2875,11 @@ refreshAll();
 syncSide(); renderSuggestion({ keepInputs: true });
 const mergeData = mergeFromLink();
 initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
-try { if (localStorage.getItem(FOCUS_KEY) === '1') openFocus(); } catch { /* 無視 */ }
+{
+  let on = false;
+  try { on = localStorage.getItem(FOCUS_KEY) === '1'; } catch { /* 無視 */ }
+  setFocusMode(on);
+}
 restoreTimer();
 
 // オフラインで使えるようにし、データが消されにくいようにする
