@@ -1047,3 +1047,9 @@ body.focus-open main { visibility: hidden; }
 .fl-arrow { font-size: 32px; opacity: 0.6; }
 .fc-log.sliding .fl-num { font-size: 60px; }
 .fc-main .fc-log small { color: #fff; }
+.fc-slide { padding: 6px 4px; border: 1px solid var(--border); border-radius: 12px; background: rgba(255, 255, 255, 0.04); touch-action: pan-y; -webkit-user-select: none; user-select: none; cursor: ew-resize; }
+.fc-slide input { touch-action: pan-y; }
+.fc-slide.sliding { border-color: var(--accent); background: var(--accent-soft); }
+.fc-main .fc-step { height: 72px; }
+/* 知らせが2つ重なるときは、ボタンのあるほうを隠さない */
+.edit-toast:not(.hidden) ~ .celebrate { top: calc(var(--topbar-h, 60px) + 112px); }

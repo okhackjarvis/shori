@@ -554,6 +554,7 @@ function menuItem(it, t, map) {
     sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
     extra: !!it.extra, // その日だけ足した種目
     top: !!it.top, // トップセット方式
+    auto: !!it.auto,
   };
 }
 
@@ -569,7 +570,15 @@ function buildCustomMenu(state, date) {
   const base = edit?.items?.length ? edit.items : day.items;
   const have = new Set([...base.map((it) => it.exercise), ...(edit?.seen || [])]);
   const all = [...base, ...(extra?.items || []).filter((it) => !have.has(it.exercise)).map((it) => ({ ...it, extra: true }))];
-  const items = all.map((it) => menuItem(it, t, map));
+  // メニューにない種目も、今日記録したものは一覧に出す（胸の日に背中の種目を記録したときなど）。
+  // auto：自動で出したもの。やり残しや採点には数えない
+  // gone：その日に一覧から消した種目（記録があっても、もう出さない）
+  const listed = new Set([...all.map((it) => it.exercise), ...(edit?.gone || [])]);
+  const logged = [...new Set(workSets(state.workouts[date]).map((s) => s.exercise))].filter((n) => !listed.has(n)).map((n) => {
+    const def = days.flatMap((d) => d.items).find((it) => it.exercise === n);
+    return { sets: 3, ...def, exercise: n, extra: true, auto: true };
+  });
+  const items = [...all, ...logged].map((it) => menuItem(it, t, map));
   // まとめて足した日（背中など）は、その種目が残っているあいだ名前にも出す
   const also = (edit?.also || []).filter((i) => days[i]?.items.some((it) => items.some((x) => x.extra && x.exercise === it.exercise)));
   const title = [day.name, ...also.map((i) => days[i].name), ...(extra?.items?.length ? [extra.name || '追加'] : [])].join('＋');
@@ -699,11 +708,12 @@ export function stepFor(name, W, ex = null) {
   return small || W < 20 ? 1 : 2.5;
 }
 
-// セット中の調整：今日終えたセットの結果から、残りのセットの重さを見直す
+// セット中の調整：今日終えたセットの結果から、残りのセットの重さと回数を見直す
 //  - 目標の回数（範囲の上限）を超えたら、次のセットから1段階上げる
-//  - 届かなくても重さは下げない（比べられるように同じ重さで続ける）
+//  - 重さか回数が落ちたら、次のセットは落ちたところに合わせる（疲れているのに目標が上がらないように）。
+//    前のほうのセットで目標を超えていても、直前のセットを優先する
 //  - 予定より重い重さに上げていたら、その重さのまま続ける
-// todaySets：今日の本番セット（古い順）。左右別の種目は、左右のうちできた回数の少ない方で考える
+// hold：落ちたので上げない、の印。todaySets：今日の本番セット（古い順）。左右別は、できた回数の少ない方で考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
   if (!plan || !todaySets.length) return null;
   // 左右別の種目で右だけ終えたところ（左がまだ）は、右を始める前の見直しのまま（左は右と同じ重さでやる）
@@ -711,37 +721,26 @@ export function adjustPlan(state, plan, todaySets, repRange = null) {
   const t = targetsFor(state.profile);
   const done = todaySets.filter((x) => x.side !== '右').length;
   if (done >= plan.sets.length) return null;
-  const plannedNext = plan.sets[done];
-  const prevPlanned = plan.sets[done - 1] || plannedNext;
-  // 予定で重さを下げるセット（トップセットのあとのバックオフ）は、予定どおり
-  if (plannedNext.weight < prevPlanned.weight) return null;
-  const hi = prevPlanned.reps || (repRange || t.reps)[1];
+  const next = plan.sets[done];
+  const prev = plan.sets[done - 1] || next;
   const lastPair = todaySets.at(-1).side === '左' ? todaySets.slice(-2) : [todaySets.at(-1)];
   // 左右で重さや回数が違うときは、軽いほう・少ないほうに合わせる
   const last = { weight: Math.min(...lastPair.map((x) => x.weight)), reps: Math.min(...lastPair.map((x) => x.reps)) };
-  const step = plan.step || 0;
-  // 今日のどこかのセットで目標を超えていたら、その重さ +1段階 までは上げてよい（あとのセットを軽くしても、目安は戻さない）
-  const pairs = todaySets.filter((x) => x.side !== '右');
-  const earned = Math.max(0, ...pairs.map((x) => {
-    const mate = x.side === '左' ? todaySets[todaySets.indexOf(x) - 1] : null;
-    const both = mate && mate.side === '右';
-    const r = both ? Math.min(x.reps, mate.reps) : x.reps;
-    const w = both ? Math.min(x.weight, mate.weight) : x.weight;
-    return step && r > hi ? round1(w + step) : w;
-  }));
-  const W = Math.max(last.weight, plannedNext.weight, earned);
   const lastTxt = `${last.weight === 0 ? '自重' : `${last.weight}kg`}×${last.reps}回`;
-  let weight = W, why;
-  if (step && last.reps > hi && last.weight >= prevPlanned.weight && round1(last.weight + step) >= W) {
-    weight = round1(last.weight + step);
-    why = `目標の${hi}回を超えたので、+${step}kg 上げましょう。`;
-  } else if (W > plannedNext.weight) {
-    why = `上げた ${W}kg のまま続けましょう。`;
-  } else {
-    return null; // 予定どおり
+  const result = (weight, reps, why, hold = false) => ({
+    sets: plan.sets.map((s, i) => (i < done ? s : { weight, reps })), hold, note: `${done}セット目（${lastTxt}）の結果から：${why}`,
+  });
+  // 予定で重さを下げるセット（トップセットのあとのバックオフ）は予定どおり。ただし、直前より重くはしない
+  if (next.weight < prev.weight) {
+    return last.weight < next.weight ? result(last.weight, next.reps, `${last.weight}kg のまま続けましょう。`, true) : null;
   }
-  const sets = plan.sets.map((s, i) => (i < done ? s : { weight, reps: Math.max(s.reps, hi) }));
-  return { sets, note: `${done}セット目（${lastTxt}）の結果から：${why}` };
+  const hi = prev.reps || (repRange || t.reps)[1];
+  const step = plan.step || 0;
+  if (last.reps < hi) return result(last.weight, last.reps, '落ちてきたので、次は同じ重さ・同じ回数を目安にしましょう。', true);
+  if (last.weight < prev.weight) return result(last.weight, hi, `${last.weight}kg のまま続けましょう。`, true);
+  if (step && last.reps > hi) return result(round1(last.weight + step), hi, `目標の${hi}回を超えたので、+${step}kg 上げましょう。`);
+  if (last.weight > next.weight) return result(last.weight, hi, `上げた ${last.weight}kg のまま続けましょう。`);
+  return null; // 予定どおり
 }
 
 // 種目ごとの休憩時間：重さを扱う種目は長め、1つの筋肉だけの種目は短め

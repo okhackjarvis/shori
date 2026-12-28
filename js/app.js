@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -260,6 +260,14 @@ $('#ob-menu-skip').addEventListener('click', () => {
 // ---------- 記録 ----------
 const dateInput = $('#log-date');
 dateInput.value = today();
+// アプリを開いたまま日付が変わったら、今日に進める（昨日の日付に記録してしまわないように）
+let lastToday = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || lastToday === today()) return;
+  const wasToday = dateInput.value === lastToday;
+  lastToday = today();
+  if (wasToday) { dateInput.value = lastToday; pickExerciseForDay(); renderLog(); }
+});
 dateInput.addEventListener('change', () => { pickExerciseForDay(); renderLog(); });
 
 // 日付を変えたとき、選んでいる種目がその日のメニューになければ、まだ終わっていない最初の種目にする
@@ -465,7 +473,7 @@ function nextMenuExercise(after = null) {
   if (!m) return null;
   const date = dateInput.value || today();
   const start = after ? m.items.findIndex((it) => it.exercise === after) + 1 : 0;
-  return m.items.slice(start).find((it) => doneSets(date, it.exercise) < it.sets)?.exercise
+  return m.items.slice(start).find((it) => !it.auto && doneSets(date, it.exercise) < it.sets)?.exercise
     || (after ? null : m.items[0]?.exercise);
 }
 
@@ -481,7 +489,7 @@ function renderMenu() {
   card.classList.toggle('hidden', !m);
   if (!m) return;
   const date = dateInput.value || today();
-  const allDone = m.items.every((it) => doneSets(date, it.exercise) >= it.sets);
+  const allDone = allMenuDone(date);
   const beginner = state.profile.experience === 'beginner' && (state.menu.style || 'auto') === 'auto';
   const sc = allDone ? dayScore(date) : null;
   card.replaceChildren(
@@ -546,7 +554,7 @@ let toastTimer = null;
 let gestureAt = 0; // 指で動かし終えた時刻（直後に届く「押した」を無視するため）
 const justGestured = () => Date.now() - gestureAt < 400;
 const dayWord = () => ((dateInput.value || today()) === today() ? '今日' : 'この日');
-const itemsNow = () => (currentMenu()?.items || []).map((it) => ({ exercise: it.exercise, sets: it.sets, ...(it.ownReps ? { reps: it.ownReps } : {}), ...(it.extra ? { extra: true } : {}), ...(it.top ? { top: true } : {}) }));
+const itemsNow = () => (currentMenu()?.items || []).map((it) => ({ exercise: it.exercise, sets: it.sets, ...(it.ownReps ? { reps: it.ownReps } : {}), ...(it.extra ? { extra: true } : {}), ...(it.top ? { top: true } : {}), ...(it.auto ? { auto: true } : {}) }));
 
 function dropMenuEdit(date) {
   if (state.menu.edits?.[date]) delete state.menu.edits[date];
@@ -569,7 +577,7 @@ function editMenu(items, text, op) {
   const undo = ['元に戻す', () => { state.menu = JSON.parse(before); save(); afterMenuEdit(); }];
   // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
   if (m.split === 'custom') state.menu.overrides = { ...state.menu.overrides, [date]: m.index };
-  state.menu.edits = { ...state.menu.edits, [date]: { items, also: [...(state.menu.edits?.[date]?.also || []), ...(op.also ?? [])], seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
+  state.menu.edits = { ...state.menu.edits, [date]: { items, also: [...(state.menu.edits?.[date]?.also || []), ...(op.also ?? [])], gone: [...(state.menu.edits?.[date]?.gone || []), ...(op.from ? [op.from] : [])], seen: (state.menu.extras?.[date]?.items || []).map((it) => it.exercise) } };
   save();
   try { localStorage.setItem(EDIT_HINT_KEY, '1'); } catch { /* 無視 */ }
   afterMenuEdit(op.type === 'replace' && $('#exercise-select').value === op.from ? op.item.exercise : null);
@@ -656,7 +664,7 @@ function pickExercise(name) {
   const items = itemsNow();
   const i = items.findIndex((x) => x.exercise === from);
   if (i >= 0) {
-    const { reps, top, ...rest } = items[i]; // トップセット方式は、元の種目だけのもの
+    const { reps, top, auto, ...rest } = items[i]; // トップセット方式は、元の種目だけのもの
     const r = swapReps(state, from, name, reps);
     items[i] = { ...rest, exercise: name, ...(r ? { reps: r } : {}) };
     editMenu(items, `「${name}」に変えました`, { type: 'replace', from, item: items[i], extra: items[i].extra });
@@ -670,7 +678,10 @@ function pickExercise(name) {
 function addDay(d) {
   closePicker();
   const add = d.items.map(({ exercise, sets, reps, top }) => ({ exercise, sets: sets || 3, ...(reps ? { reps } : {}), ...(top ? { top } : {}), extra: true }));
-  editMenu([...itemsNow(), ...add], `「${d.name}」を足しました`, { type: 'day', extra: true, also: d.index == null ? [] : [d.index] });
+  // 先に記録していて自動で出ていた種目も、足した日の種目として扱う
+  const inDay = new Set((customDays(state)[d.index]?.items || []).map((it) => it.exercise));
+  const now0 = itemsNow().map((it) => { if (inDay.has(it.exercise)) delete it.auto; return it; });
+  editMenu([...now0, ...add], `「${d.name}」を足しました`, { type: 'day', extra: true, also: d.index == null ? [] : [d.index] });
   // 今の種目がもう終わっていたら、足した種目に進む
   const date = dateInput.value || today();
   const now = $('#exercise-select').value;
@@ -926,7 +937,9 @@ function renderSuggestion({ keepInputs = false } = {}) {
     if (!keepInputs || done < plan.sets.length) {
       $('#weight').value = cur.weight;
       // 回数の欄には前回の同じセットの回数を入れておく（前回になければ今日の直前のセット、それもなければ目標の回数）
-      $('#reps').value = plan.last?.[ci]?.reps ?? todaySets.at(-1)?.reps ?? cur.reps;
+      // 今日のセットで落ちてきたら、前回の回数より落ちたほうに合わせる
+      const prevReps = plan.last?.[ci]?.reps;
+      $('#reps').value = adj?.hold ? Math.min(prevReps ?? cur.reps, cur.reps) : prevReps ?? todaySets.at(-1)?.reps ?? cur.reps;
     }
     const lastTxt = plan.last.map((x) => `${x.weight === 0 ? '自重' : x.weight}×${x.reps}${Number.isFinite(x.rir) ? `(余力${x.rir})` : ''}`).join('、');
     box.replaceChildren(
@@ -1010,6 +1023,13 @@ $('#add-set-form').addEventListener('submit', (e) => {
   const before = Object.values(state.workouts).flatMap(workSets).filter((s) => s.exercise === set.exercise);
   const prevBest = before.length ? Math.max(...before.map((s) => e1rm(s.weight, s.reps))) : null;
   const grade = gradeSet(set, gradeRef);
+  // メニューの種目を記録したら、今日が何の日かを決めておく（あとで別の日の種目が増えても、メニューが入れ替わらないように）
+  const m0 = currentMenu();
+  if (m0?.split === 'custom' && state.menu.overrides?.[date] == null && m0.items.some((it) => !it.extra && it.exercise === set.exercise)) {
+    state.menu.overrides = { ...state.menu.overrides, [date]: m0.index };
+  }
+  const fromOther = m0?.items.some((it) => !it.auto && it.exercise === set.exercise) ? null
+    : otherDays(state, date).find((d) => d.index != null && d.items.some((it) => it.exercise === set.exercise));
   (state.workouts[date] ||= []).push(set);
   lastLogged = { date, set };
   showRepsRow(false);
@@ -1024,6 +1044,9 @@ $('#add-set-form').addEventListener('submit', (e) => {
   if (prevBest != null && weight > 0 && now > prevBest + 0.05) {
     celebrate(set.exercise, round1(now), round1(now - prevBest));
   } else if (grade) showGrade(grade);
+  // 別の日の種目を記録したら、その日の残りの種目も足せるようにする
+  const rest = fromOther && otherDays(state, date).find((d) => d.index === fromOther.index);
+  if (rest) showToast(`${rest.name}もやりますか？`, [`${rest.name}の種目を足す`, () => addDay(rest)]);
   if (allMenuDone(date)) setTimeout(() => showScore(date), 1200);
   // 最後のセットを終えたら、メニューの次の種目を選んでおく（休憩のあいだに準備できる）
   const nextEx = !firstSide && last ? nextMenuExercise(set.exercise) : null;
@@ -1106,7 +1129,7 @@ function showGrade(g) {
 }
 function allMenuDone(date) {
   const m = currentMenu();
-  return !!m && m.items.every((it) => doneSets(date, it.exercise) >= it.sets);
+  return !!m && m.items.every((it) => it.auto || doneSets(date, it.exercise) >= it.sets);
 }
 // その日の採点（100点満点）
 //   やり切り 40点：予定のセットをどれだけやったか
@@ -1119,7 +1142,7 @@ function dayScore(date) {
   m.items.forEach((it) => {
     const plan = setPlan(state, it.exercise, date, it.sets, plannedRepsFor(it.exercise), m.split === 'custom' ? m.index : null);
     const sets = workSets(state.workouts[date]).filter((x) => x.exercise === it.exercise);
-    planned += it.sets;
+    planned += it.auto ? Math.min(doneSets(date, it.exercise), it.sets) : it.sets;
     done += Math.min(doneSets(date, it.exercise), it.sets);
     ['右', '左', undefined].forEach((sd) => {
       const mine = sets.filter((x) => (sd === undefined ? !x.side : x.side === sd));
@@ -1689,38 +1712,63 @@ function renderLogLabel(n = shownReps(), sub = '') {
     el('span', { class: 'fl-arrow', 'aria-hidden': 'true' }, '›'));
   $('#fc-log').setAttribute('aria-label', `${currentExercise().sides ? `${side}を` : ''}${n}回で記録して休憩`);
 }
-const SLIDE = 22; // 何 px すべらせたら1回変わるか
-$('#fc-log').addEventListener('pointerdown', (down) => {
-  if (down.button) return;
-  const btn = $('#fc-log'), base = shownReps();
-  let on = false, n = base;
-  const move = (e) => {
-    const dx = e.clientX - down.clientX;
-    if (!on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - down.clientY)) {
-      on = true;
-      btn.classList.add('sliding');
-      try { btn.setPointerCapture(down.pointerId); } catch { /* 無視 */ }
-    }
-    if (!on) return;
-    const next = Math.max(1, base + Math.round(dx / SLIDE));
-    if (next !== n) navigator.vibrate?.(5);
-    n = next;
-    renderLogLabel(n, Math.abs(e.clientY - down.clientY) > 90 ? '離すとやめる' : '離すと記録');
-  };
-  const end = (e) => {
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', end);
-    removeEventListener('pointercancel', end);
-    if (!on) return;
-    gestureAt = Date.now(); // 直後の「押した」で2回記録しない
-    btn.classList.remove('sliding');
-    if (e.type === 'pointerup' && Math.abs(e.clientY - down.clientY) <= 90) logReps(n);
-    renderLogLabel();
-  };
-  addEventListener('pointermove', move);
-  addEventListener('pointerup', end);
-  addEventListener('pointercancel', end);
+const SLIDE = 22; // 何 px すべらせたら1つ変わるか
+// 横にすべらせて数を変える。start() で始めの状態を覚え、move(k, やめる位置か) を呼び、離したら end(k, やめるか)
+function slidable(node, { start, move, end }) {
+  node.addEventListener('pointerdown', (down) => {
+    if (down.button) return;
+    let on = false, k = 0;
+    const away = (e) => Math.abs(e.clientY - down.clientY) > 90;
+    const onMove = (e) => {
+      const dx = e.clientX - down.clientX;
+      if (!on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - down.clientY)) {
+        on = true;
+        start();
+        node.classList.add('sliding');
+        try { node.setPointerCapture(down.pointerId); } catch { /* 無視 */ }
+      }
+      if (!on) return;
+      e.preventDefault();
+      const next = Math.round(dx / SLIDE);
+      if (next !== k) navigator.vibrate?.(5);
+      k = next;
+      move(k, away(e));
+    };
+    const onEnd = (e) => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onEnd);
+      removeEventListener('pointercancel', onEnd);
+      if (!on) return;
+      gestureAt = Date.now(); // 直後の「押した」を無視する
+      node.classList.remove('sliding');
+      end(k, e.type !== 'pointerup' || away(e));
+    };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onEnd);
+    addEventListener('pointercancel', onEnd);
+  });
+}
+let slideBase = 0;
+const repsAt = (k) => Math.max(1, slideBase + k);
+slidable($('#fc-log'), {
+  start: () => { slideBase = shownReps(); },
+  move: (k, away) => renderLogLabel(repsAt(k), away ? '離すとやめる' : '離すと記録'),
+  end: (k, cancel) => { if (!cancel) logReps(repsAt(k)); renderLogLabel(); },
 });
+// 重さ：数字を横にすべらせると、その器具の1段階ずつ変わる（ダンベル 2kg、バーベル 2.5kg など）。押すと数字で打てる
+const weightStep = (w) => stepFor($('#exercise-select').value, w, currentExercise()) || 1;
+function weightAt(k) {
+  let w = slideBase;
+  for (let i = 0; i < Math.abs(k); i++) w = Math.max(0, round1(w + Math.sign(k) * weightStep(w)));
+  return w;
+}
+function setWeight(w) { $('#weight').value = w; $('#fc-weight').value = w; }
+slidable($('#fc-weight-box'), {
+  start: () => { slideBase = parseFloat($('#weight').value) || 0; $('#fc-weight').blur(); getSelection()?.removeAllRanges(); },
+  move: (k) => setWeight(weightAt(k)),
+  end: (k, cancel) => setWeight(cancel ? slideBase : weightAt(k)),
+});
+$('#fc-weight-box').addEventListener('click', (e) => { if (justGestured()) e.preventDefault(); });
 $('#fc-type').addEventListener('click', () => { showRepsRow($('.fc-reps').classList.contains('hidden')); $('#fc-reps').focus(); });
 const showRepsRow = (on) => $('.fc-reps').classList.toggle('hidden', !on);
 let quickAt = 0;
@@ -1825,7 +1873,7 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
-    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, '前のセットに合わせて調整しました')] : []),
+    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, adj.hold ? '落ちてきたので、目標を上げていません' : '前のセットに合わせて調整しました')] : []),
   );
 
   // アップ（ふだんの画面に出ているときだけ）
@@ -1873,7 +1921,11 @@ function renderFocusTimer() {
 }
 
 document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click', () => {
-  // ふだんの −／＋ボタンと同じ動き（重量は 20kg 未満なら 1kg 刻み）
+  if (b.dataset.target === 'weight') {
+    slideBase = parseFloat($('#weight').value) || 0;
+    setWeight(weightAt(Math.sign(Number(b.dataset.delta))));
+    return;
+  }
   document.querySelector(`.step[data-target="${b.dataset.target}"][data-delta="${b.dataset.delta}"]`)?.click();
   renderFocus();
 }));
@@ -2998,7 +3050,14 @@ initAuth().catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData);
 restoreTimer();
 
 // オフラインで使えるようにし、データが消されにくいようにする
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // 開いたまま新しい版が出たら知らせる（閉じて開き直さなくても使えるように）
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) showToast('WILL が新しくなりました', ['更新する', () => location.reload()]); });
+}
 navigator.storage?.persist?.().catch(() => {});
 
 // iPhone でダブルタップしても拡大しないようにする（CSS だけでは効かない画面があるため）
