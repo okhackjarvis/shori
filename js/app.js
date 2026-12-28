@@ -991,6 +991,11 @@ $('#add-set-form').addEventListener('submit', (e) => {
   const prevBest = before.length ? Math.max(...before.map((s) => e1rm(s.weight, s.reps))) : null;
   const grade = gradeSet(set, gradeRef);
   (state.workouts[date] ||= []).push(set);
+  lastLogged = { date, set };
+  showRepsRow(false);
+  // 記録すると休憩タイマーが出てボタンの位置がずれるので、続けて触っても別のボタンを押さないようにする
+  $('.fc-main').classList.add('locked');
+  setTimeout(() => $('.fc-main').classList.remove('locked'), 600);
   save();
   if (ex.sides) setSide(firstSide ? '左' : '右');
   renderLog();
@@ -1582,6 +1587,52 @@ function stopTimer() {
 // ---------- トレーニング中の画面 ----------
 // 今の種目・今のセットだけを大きく出す。入力と記録は、ふだんの記録フォームをそのまま使う
 const FOCUS_KEY = 'will-focus';
+let lastLogged = null; // 直前に記録したセット（押しまちがえたときに取り消すため）
+
+// できた回数のボタン。入力欄の回数（ふつうは前回の回数）の前後を6つ並べ、押すとその回数で記録する。ほかの回数は「他」で欄を出して入れる
+function renderQuickReps(goal) {
+  const base = parseInt($('#reps').value, 10) || goal || 10;
+  const from = Math.max(1, base - 2);
+  $('#fc-quick').replaceChildren(...Array.from({ length: 6 }, (_, i) => from + i).map((n) =>
+    el('button', { type: 'button', class: n === base ? 'on' : '', 'aria-label': `${n}回で記録`, onclick: () => logReps(n) }, String(n))),
+  el('button', { type: 'button', class: 'other', 'aria-label': 'ほかの回数を入れる', onclick: () => { showRepsRow(true); $('#fc-reps').focus(); } }, '他'));
+}
+// 赤いボタンには、押すと何回で記録されるかを出す
+function renderLogLabel() {
+  const n = parseInt($('#reps').value, 10);
+  $('#fc-log').textContent = `${currentExercise().sides ? `${side}を` : ''}${n >= 1 ? `${n}回で` : ''}記録して休憩`;
+}
+const showRepsRow = (on) => $('.fc-reps').classList.toggle('hidden', !on);
+let quickAt = 0;
+function logReps(n) {
+  // 続けて2回押してしまっても、2セット分は記録しない
+  if (Date.now() - quickAt < 700) return;
+  if ($('#weight').value === '') { $('#fc-weight').focus(); return; }
+  quickAt = Date.now();
+  $('#reps').value = n;
+  $('#add-set-form').requestSubmit();
+}
+function renderUndo() {
+  const ok = lastLogged && lastLogged.date === (dateInput.value || today()) && state.workouts[lastLogged.date]?.includes(lastLogged.set);
+  $('#fc-undo').classList.toggle('hidden', !ok);
+  if (ok) {
+    const s = lastLogged.set;
+    $('#fc-undo').textContent = `取り消す：${s.exercise} ${s.side || ''}${weightText(s.weight)}×${s.reps}回`;
+  }
+}
+function undoLast() {
+  const { date, set } = lastLogged;
+  const i = state.workouts[date]?.indexOf(set) ?? -1;
+  lastLogged = null;
+  if (i < 0) return;
+  deleteSet(date, i);
+  stopTimer();
+  setExercise(set.exercise);
+  if (set.side) setSide(set.side);
+  // 押しまちがえた回数だけ直せばよいように、重さは残す
+  $('#weight').value = set.weight;
+  renderFocus();
+}
 const focusOpen = () => !$('#focus').classList.contains('hidden');
 
 function openFocus() {
@@ -1648,7 +1699,9 @@ function renderFocus() {
 
   if (document.activeElement !== $('#fc-weight')) $('#fc-weight').value = $('#weight').value;
   if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
-  $('#fc-log').textContent = ex.sides ? `${side}を記録して休憩` : '記録して休憩';
+  renderQuickReps(goal?.reps);
+  renderUndo();
+  renderLogLabel();
 
   $('#fc-add').classList.toggle('hidden', !menu);
   $('#fc-hint').classList.toggle('hidden', !menu || !showEditHint());
@@ -1691,13 +1744,15 @@ document.querySelectorAll('.fc-step').forEach((b) => b.addEventListener('click',
 document.querySelectorAll('#fc-sides button').forEach((b) => b.addEventListener('click', () => { setSide(b.dataset.side); renderFocus(); }));
 $('#fc-warmup').addEventListener('click', () => $('#warmup-done').click());
 // 数字を直接打ったときは、ふだんの入力欄にもそのまま入れる
-['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; }));
+['weight', 'reps'].forEach((k) => $(`#fc-${k}`).addEventListener('input', (e) => { $(`#${k}`).value = e.target.value; renderLogLabel(); }));
 $('#fc-log').addEventListener('click', () => {
   // 空欄のまま押したときは、この画面の入力欄に戻す（ふだんの画面の注意は見えないため）
   const empty = ['weight', 'reps'].find((k) => $(`#${k}`).value === '');
+  if (empty === 'reps') showRepsRow(true);
   if (empty) { $(`#fc-${empty}`).focus(); return; }
   $('#add-set-form').requestSubmit();
 });
+$('#fc-undo').addEventListener('click', undoLast);
 $('#fc-dial').addEventListener('click', () => {
   if (T.running) pauseTimer();
   else if (T.remaining > 0) startTimer();

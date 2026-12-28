@@ -533,12 +533,17 @@
         <label class="fc-value"><input type="number" id="fc-weight" inputmode="decimal" step="any" min="0" placeholder="−" aria-label="重量 (kg)"><small>kg（自重は0）</small></label>
         <button type="button" class="fc-step" data-target="weight" data-delta="2.5" aria-label="重量を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
-      <div class="fc-row fc-reps">
+      <div class="fc-row fc-reps hidden">
         <button type="button" class="fc-step" data-target="reps" data-delta="-1" aria-label="回数を減らす"><i data-icon="minus" class="icon"></i></button>
         <label class="fc-value"><input type="number" id="fc-reps" inputmode="numeric" step="1" min="1" placeholder="−" aria-label="回数"><small>回</small></label>
         <button type="button" class="fc-step" data-target="reps" data-delta="1" aria-label="回数を増やす"><i data-icon="plus" class="icon"></i></button>
       </div>
+      <div class="fc-quick-wrap">
+        <span class="fc-quick-label">できた回数を押すと、そのまま記録</span>
+        <div id="fc-quick" class="fc-quick" role="group" aria-label="できた回数を押して記録"></div>
+      </div>
       <button type="button" id="fc-log" class="primary fc-log">記録して休憩</button>
+      <button type="button" id="fc-undo" class="fc-undo hidden"></button>
     </div>
     <ul id="fc-list" class="fc-list" aria-label="今日の種目"></ul>
     <button type="button" id="fc-add" class="menu-edit">＋ 種目を足す</button>

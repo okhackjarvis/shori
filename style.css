@@ -1005,3 +1005,14 @@ body, .focus {
 .me-actions button { flex: 1; margin-top: 8px; }
 .me-list .opt-meta { display: flex; align-items: center; gap: 8px; }
 .opt-goal { color: var(--text); font-size: 14px; }
+
+/* できた回数を押して記録 */
+.fc-reps .fc-value input { font-size: 40px; }
+.fc-reps .fc-step { height: 52px; }
+.fc-quick-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
+.fc-quick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.fc-quick button { min-height: 60px; padding: 0; font-family: var(--font-num); font-size: 24px; }
+.fc-quick button.on { border-color: var(--accent); background: var(--accent-soft); }
+.fc-undo { min-height: 44px; font-size: 13px; color: var(--muted); background: none; border: 0; text-decoration: underline; overflow-wrap: anywhere; }
+.fc-quick .other { font-family: var(--font); font-size: 15px; color: var(--muted); }
+.fc-main.locked { pointer-events: none; }
