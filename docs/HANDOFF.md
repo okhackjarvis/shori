@@ -69,7 +69,7 @@
 
 - iPhone はアプリを閉じると時計が止まるので、終わる時刻を Supabase（`rest_alarms`）に預け、`pg_cron`（10秒ごと）→ Edge Function `rest-alarm` → Web Push で知らせる
 - 設定 →「画面を消しても、別のアプリでも通知する」。端末ごとの設定で、`localStorage` の `will-bg-alarm` に入る
-- **サーバー側はまだ入れていない**。`docs/SUPABASE_SETUP.md` の「休憩終了の通知」の手順が必要（Supabase のコネクタがあれば Claude ができる）
+- サーバー側は導入済み（2026-12-28。関数の応答と10秒ごとの実行を確認。本物の iPhone に届くかはオーナーの確認待ち）
 
 ## セット中の目標・重さの入れ方（2026-12-28）
 
