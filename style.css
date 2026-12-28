@@ -958,3 +958,16 @@ body, .focus {
 .day-score small { font-size: 13px; }
 .day-score .ds-word { margin-left: auto; font-weight: 800; font-style: italic; letter-spacing: 0.02em; }
 .pb-text span.wrap { white-space: normal; }
+
+/* 今日の種目の編集 */
+.menu-edit { width: 100%; min-height: 44px; margin: 8px 0 0; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--border); }
+.focus > .menu-edit { max-width: 520px; margin: 0 auto; }
+#menu-edit h2:focus { outline: none; }
+#menu-edit .sheet > button { width: 100%; margin-top: 8px; }
+.me-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.me-list li { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px 44px; gap: 6px; }
+.me-list select { margin: 0; min-width: 0; padding-left: 10px; text-overflow: ellipsis; }
+.me-list button { min-height: 44px; padding: 0; }
+.me-list button:disabled { opacity: 0.3; }
+.me-list .me-del { color: var(--accent-strong); }
+#menu-edit { z-index: 16; }

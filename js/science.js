@@ -446,6 +446,8 @@ export function chooseForSlot(state, slotKey) {
 // ---------- 自分で決めたメニュー ----------
 // state.menu.custom = [{ name, items: [{ exercise, sets, reps?: [lo, hi] }] }]（並び順に回す）
 // state.menu.overrides = { 'YYYY-MM-DD': 日の番号 }（その日だけ手で選んだ日）
+// state.menu.edits = { 'YYYY-MM-DD': { items: [{ exercise, sets, reps? }], seen: [種目名] } }（その日だけ編集した種目と順番。
+//   seen は編集したときにあった extras の種目。編集のあとに届いた extras だけを足すために覚えておく）
 // 種目名が空の行（入力途中）は除く
 export const customDays = (state) => (state.menu?.split === 'custom'
   ? (state.menu.custom || []).map((d) => ({ ...d, items: (d.items || []).filter((it) => it.exercise) })).filter((d) => d.items.length)
@@ -482,6 +484,15 @@ export function customDayIndex(state, date = today()) {
   return 0;
 }
 
+// メニューの1項目（自分で決めた種目・その日だけ編集した種目）
+function menuItem(it, t, map) {
+  const muscle = primaryMuscle(map.get(it.exercise) || {});
+  return {
+    slot: null, label: MUSCLES[muscle] || '自分の種目', exercise: it.exercise,
+    sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
+  };
+}
+
 function buildCustomMenu(state, date) {
   const days = customDays(state);
   const index = customDayIndex(state, date);
@@ -490,15 +501,11 @@ function buildCustomMenu(state, date) {
   const map = exerciseMap(state);
   // その日だけ足す種目（例：肩の日の最後に腕を足す）。state.menu.extras[日付] = { name, items }
   const extra = state.menu?.extras?.[date];
-  const have = new Set(day.items.map((it) => it.exercise));
-  const all = [...day.items, ...(extra?.items || []).filter((it) => !have.has(it.exercise))];
-  const items = all.map((it) => {
-    const muscle = primaryMuscle(map.get(it.exercise) || {});
-    return {
-      slot: null, label: MUSCLES[muscle] || '自分の種目', exercise: it.exercise,
-      sets: it.sets || 3, reps: it.reps || t.reps, ownReps: it.reps || null, alternatives: [],
-    };
-  });
+  const edit = state.menu?.edits?.[date];
+  const base = edit?.items?.length ? edit.items : day.items;
+  const have = new Set([...base.map((it) => it.exercise), ...(edit?.seen || [])]);
+  const all = [...base, ...(extra?.items || []).filter((it) => !have.has(it.exercise))];
+  const items = all.map((it) => menuItem(it, t, map));
   const title = extra?.items?.length ? `${day.name}＋${extra.name || '追加'}` : day.name;
   return { title, split: 'custom', index, days: days.map((d) => d.name), items };
 }
@@ -510,6 +517,11 @@ export function buildMenu(state, date = today()) {
   // これまでにトレーニングした日数で、今日がどの日かを決める
   const done = Object.keys(state.workouts).filter((d) => d < date && state.workouts[d].length).length;
   const [title, slots] = split.days[done % split.days.length];
+  const edit = state.menu?.edits?.[date];
+  if (edit?.items?.length) {
+    const map = exerciseMap(state);
+    return { title, split: splitKey, items: edit.items.map((it) => menuItem(it, targetsFor(state.profile), map)) };
+  }
   const p = state.profile;
   const avoid = new Set(p.avoid || []);
   let keys = slots.filter((k) => !avoid.has(SLOTS[k].muscle));

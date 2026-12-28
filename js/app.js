@@ -72,7 +72,7 @@ function normalize(s) {
     settings: { sound: true, vibe: true, warn: true, warmup: true, ...obj(s.settings), rest },
     notes: obj(s.notes),
     exNotes: obj(s.exNotes),
-    menu: { enabled: true, split: 'auto', style: 'auto', size: null, pins: {}, custom: [], overrides: {}, ...obj(s.menu) },
+    menu: { enabled: true, split: 'auto', style: 'auto', size: null, pins: {}, custom: [], overrides: {}, edits: {}, ...obj(s.menu) },
     catalog: CATALOG,
     // updatedAt：最後に変更した時刻 / syncedAt：最後にクラウドへ送った時刻 / ownerId：この端末の記録の持ち主
     sync: { updatedAt: 0, syncedAt: 0, ownerId: null, ...obj(s.sync) },
@@ -497,6 +497,7 @@ function renderMenu() {
           class: 'badge badge-select', 'aria-label': '今日やる日',
           onchange: (e) => {
             state.menu.overrides = { ...state.menu.overrides, [date]: Number(e.target.value) };
+            dropMenuEdit(date);
             save();
             pickExerciseForDay(true);
             renderSuggestion();
@@ -526,6 +527,7 @@ function renderMenu() {
         }, icon('repeat')) : null,
       );
     })),
+    el('button', { type: 'button', class: 'menu-edit', onclick: openMenuEdit }, '種目を編集（変更・順番・削除）'),
     ...(beginner ? [el('p', { class: 'hint' }, '初心者のうちは、動きが決まっていてフォームを覚えやすいマシン中心のメニューにしています。')] : []),
     evidence('machines', 'split'),
   );
@@ -534,6 +536,110 @@ function renderMenu() {
 }
 
 
+
+// ---------- 今日の種目の編集（変更・順番・追加・削除） ----------
+// 保存を押すまでは下書き（meRows）だけを変える。記録したセットには触らない
+let meRows = [];
+let meDate = '';
+
+function dropMenuEdit(date) {
+  if (state.menu.edits?.[date]) delete state.menu.edits[date];
+}
+
+function openMenuEdit() {
+  const m = currentMenu();
+  if (!m) return;
+  meDate = dateInput.value || today();
+  // from：編集を始めたときの種目名（どの種目から変えたかを知るため）
+  meRows = m.items.map((it) => ({ from: it.exercise, exercise: it.exercise, sets: it.sets, reps: it.ownReps }));
+  const custom = m.split === 'custom';
+  $('#me-title').textContent = `${meDate === today() ? '今日' : formatDate(meDate).slice(5)}の種目を編集`;
+  $('#me-save-day').textContent = meDate === today() ? '今日だけ変える' : 'この日だけ変える';
+  $('#me-save-always').classList.toggle('hidden', !custom);
+  $('#me-save-always').textContent = custom ? `次回からの「${m.days[m.index]}」も変える` : '';
+  $('#me-reset').classList.toggle('hidden', !state.menu.edits?.[meDate]);
+  renderMenuEdit();
+  $('#menu-edit').classList.remove('hidden');
+  $('#me-title').focus();
+}
+function closeMenuEdit() { $('#menu-edit').classList.add('hidden'); }
+
+// 種目の選択肢（部位ごと）。同じ種目を2回入れられないように、ほかの行の種目は選べなくする
+function exerciseChoices(selected) {
+  const used = new Set(meRows.map((r) => r.exercise));
+  const groups = new Map();
+  const names = state.exercises.map((e) => e.name);
+  const list = selected && !names.includes(selected) ? [{ name: selected }, ...state.exercises] : state.exercises;
+  list.forEach((ex) => {
+    const label = MUSCLES[primaryOf(ex)] || 'その他';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(el('option', { value: ex.name, selected: ex.name === selected, disabled: ex.name !== selected && used.has(ex.name) }, ex.name));
+  });
+  return [...groups].map(([label, opts]) => el('optgroup', { label }, ...opts));
+}
+
+function renderMenuEdit() {
+  const move = (i, d) => {
+    [meRows[i], meRows[i + d]] = [meRows[i + d], meRows[i]];
+    renderMenuEdit();
+  };
+  $('#me-list').replaceChildren(...meRows.map((r, i) => el('li', {},
+    el('select', { 'aria-label': `${i + 1}番目の種目`, onchange: (e) => { r.exercise = e.target.value; renderMenuEdit(); } }, ...exerciseChoices(r.exercise)),
+    el('button', { type: 'button', 'aria-label': `${r.exercise}を上へ`, disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+    el('button', { type: 'button', 'aria-label': `${r.exercise}を下へ`, disabled: i === meRows.length - 1, onclick: () => move(i, 1) }, '↓'),
+    el('button', { type: 'button', class: 'me-del', 'aria-label': `${r.exercise}を消す`, disabled: meRows.length === 1, onclick: () => { meRows.splice(i, 1); renderMenuEdit(); } }, '×'),
+  )));
+  $('#me-add').replaceChildren(el('option', { value: '' }, '＋ 種目を足す'), ...exerciseChoices(null));
+  $('#me-add').value = '';
+}
+
+function saveMenuEdit(always) {
+  const m = currentMenu();
+  const extras = (state.menu.extras?.[meDate]?.items || []).map((it) => it.exercise);
+  const plain = (r) => ({ exercise: r.exercise, sets: r.sets, ...(r.reps ? { reps: r.reps } : {}) });
+  if (m?.split === 'custom') {
+    // 種目を変えても「何の日か」が変わらないように、この日の番号を決めておく
+    state.menu.overrides = { ...state.menu.overrides, [meDate]: m.index };
+  }
+  state.menu.edits = { ...state.menu.edits, [meDate]: { items: meRows.map(plain), seen: extras } };
+  if (always && m?.split === 'custom') {
+    // m.index は種目が空の日を除いた番号なので、同じ数え方で元の日を探す
+    const day = state.menu.custom.filter((d) => (d.items || []).some((it) => it.exercise))[m.index];
+    // その日だけ足した種目（extras）は、次回からのメニューには入れない
+    const rows = meRows.filter((r) => !extras.includes(r.from) || day.items.some((it) => it.exercise === r.from));
+    if (rows.length) {
+      day.items = rows.map((r) => day.items.find((it) => it.exercise === r.exercise) || plain(r));
+    }
+    // その日だけの種目がなければ、メニューそのものと同じなので、その日だけの編集は要らない
+    if (rows.length === meRows.length) dropMenuEdit(meDate);
+  }
+  save();
+  const now = $('#exercise-select').value;
+  afterMenuEdit(meRows.find((r) => r.from === now)?.exercise);
+}
+
+// 選んでいた種目を変えたときは、変えたあとの種目を選ぶ。消したときは、まだ終わっていない最初の種目にする
+function afterMenuEdit(name) {
+  closeMenuEdit();
+  const now = $('#exercise-select').value;
+  const items = currentMenu()?.items || [];
+  const next = name || (items.some((it) => it.exercise === now) ? now : nextMenuExercise() || now);
+  if (next !== now) setExercise(next);
+  renderExerciseOptions();
+  renderLog({ keepInputs: true });
+}
+
+$('#me-add').addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  meRows.push({ from: null, exercise: e.target.value, sets: 3, reps: null });
+  renderMenuEdit();
+});
+$('#me-save-day').addEventListener('click', () => saveMenuEdit(false));
+$('#me-save-always').addEventListener('click', () => saveMenuEdit(true));
+$('#me-reset').addEventListener('click', () => { dropMenuEdit(meDate); save(); afterMenuEdit(); });
+$('#me-cancel').addEventListener('click', closeMenuEdit);
+$('#fc-edit').addEventListener('click', openMenuEdit);
+$('#menu-edit').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenuEdit(); });
 
 // −／＋ボタン（重量は 20kg 未満なら 1kg 刻み）
 document.querySelectorAll('.step').forEach((b) => b.addEventListener('click', () => {
@@ -1351,6 +1457,7 @@ function renderFocus() {
   if (document.activeElement !== $('#fc-reps')) $('#fc-reps').value = $('#reps').value;
   $('#fc-log').textContent = ex.sides ? `${side}を記録して休憩` : '記録して休憩';
 
+  $('#fc-edit').classList.toggle('hidden', !menu);
   $('#fc-list').replaceChildren(...(menu?.items || []).map((it) => {
     const d = doneSets(date, it.exercise);
     const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
@@ -1937,6 +2044,7 @@ function splitAuto() {
 $('#mn-enabled').addEventListener('change', (e) => { state.menu.enabled = e.target.checked; save(); renderMenu(); });
 $('#mn-split').addEventListener('change', (e) => {
   state.menu.split = e.target.value;
+  dropMenuEdit(today());
   if (state.menu.split === 'custom' && !state.menu.custom?.length) state.menu.custom = [{ name: '1日目', items: [] }];
   save();
   renderMenuSettings();
@@ -1946,7 +2054,7 @@ $('#mn-split').addEventListener('change', (e) => {
 // 自分で決めるメニューの編集。並びを変えたら、手で選んだ日の記録（番号）は消す
 function editDays(fn, { structural = false } = {}) {
   fn(state.menu.custom);
-  if (structural) state.menu.overrides = {};
+  if (structural) { state.menu.overrides = {}; state.menu.edits = {}; }
   save();
   renderCustomDays();
   renderMenu();
@@ -2045,8 +2153,8 @@ function setBaseline(name, kg, count) {
 }
 
 $('#mn-add-day').addEventListener('click', () => editDays((d) => d.push({ name: `${d.length + 1}日目`, items: [] }), { structural: true }));
-$('#mn-style').addEventListener('change', (e) => { state.menu.style = e.target.value; save(); renderMenu(); });
-$('#mn-size').addEventListener('change', (e) => { state.menu.size = Number(e.target.value) || null; save(); renderMenu(); });
+$('#mn-style').addEventListener('change', (e) => { state.menu.style = e.target.value; dropMenuEdit(today()); save(); renderMenu(); });
+$('#mn-size').addEventListener('change', (e) => { state.menu.size = Number(e.target.value) || null; dropMenuEdit(today()); save(); renderMenu(); });
 $('#mn-reset-pins').addEventListener('click', () => { state.menu.pins = {}; save(); renderMenuSettings(); renderMenu(); });
 
 renderers.settings = () => { renderSettings(); renderMenuSettings(); renderTimerSettings(); renderAccount(); };

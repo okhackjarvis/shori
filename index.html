@@ -541,7 +541,23 @@
       <button type="button" id="fc-log" class="primary fc-log">記録して休憩</button>
     </div>
     <ul id="fc-list" class="fc-list" aria-label="今日の種目"></ul>
+    <button type="button" id="fc-edit" class="menu-edit">種目を編集（変更・順番・削除）</button>
     <button type="button" id="fc-copy" class="fc-copy">今日の記録をコピー（トレーナーに送る）</button>
+  </div>
+
+  <!-- 今日の種目の編集 -->
+  <div id="menu-edit" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="me-title">
+    <div class="sheet">
+      <h2 id="me-title" tabindex="-1"></h2>
+      <p class="hint">種目名を押すと変えられます。記録したセットは消えません。</p>
+      <ul id="me-list" class="me-list"></ul>
+      <select id="me-add" aria-label="種目を足す"></select>
+      <p class="hint">一覧にない種目は、記録画面の「種目」の欄に名前を打つと追加できます。</p>
+      <button type="button" id="me-save-day" class="primary"></button>
+      <button type="button" id="me-save-always"></button>
+      <button type="button" id="me-reset">元のメニューに戻す</button>
+      <button type="button" id="me-cancel" class="ghost">やめる</button>
+    </div>
   </div>
 
   <div id="celebrate" class="celebrate hidden" role="status" aria-live="polite"></div>
