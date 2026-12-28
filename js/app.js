@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps,
 } from './science.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
 import { illustration } from './illustrations.js';
@@ -641,6 +641,7 @@ function openPicker(name = null) {
   $('#me-title').textContent = name ? `「${name}」を変える` : '種目を足す';
   $('#me-search').value = '';
   $('#me-delete').classList.toggle('hidden', !name);
+  $('#me-later').classList.toggle('hidden', !name || itemsNow().at(-1).exercise === name);
   $('#me-reset').classList.toggle('hidden', !!name || !state.menu.edits?.[dateInput.value || today()]);
   renderPicker();
   $('#menu-edit').classList.remove('hidden');
@@ -655,7 +656,9 @@ function pickExercise(name) {
   const items = itemsNow();
   const i = items.findIndex((x) => x.exercise === from);
   if (i >= 0) {
-    items[i] = { ...items[i], exercise: name };
+    const { reps, ...rest } = items[i];
+    const r = swapReps(state, from, name, reps);
+    items[i] = { ...rest, exercise: name, ...(r ? { reps: r } : {}) };
     editMenu(items, `「${name}」に変えました`, { type: 'replace', from, item: items[i], extra: items[i].extra });
   } else {
     const item = { exercise: name, sets: 3 };
@@ -668,17 +671,29 @@ function renderPicker() {
   const used = new Set(itemsNow().map((x) => x.exercise));
   const found = exerciseMatches(q).filter((ex) => !used.has(ex.name));
   const row = (label, onclick, meta = '') => el('li', {}, el('button', { type: 'button', onclick }, el('span', { class: 'opt-name' }, label), el('span', { class: 'opt-meta' }, meta)));
+  // その種目に変えたときの、今日の1セット目の目標（記録がなければ器具の種類）
+  const menu = currentMenu();
+  const old = itemsNow().find((x) => x.exercise === picking.name);
+  const exRow = (ex) => {
+    const reps = old ? swapReps(state, picking.name, ex.name, old.reps) : null;
+    const goal = setPlan(state, ex.name, dateInput.value || today(), old?.sets || 3, reps, menu?.split === 'custom' ? menu.index : null)?.sets[0];
+    const li = row(ex.name, () => pickExercise(ex.name), [TYPE_LABEL[ex.type] || (ex.custom ? '自分で追加' : ''), goal ? '' : '記録なし'].filter(Boolean).join('・'));
+    if (goal) li.querySelector('.opt-meta').append(el('b', { class: 'opt-goal' }, `${weightText(goal.weight)}×${goal.reps}回`));
+    return li;
+  };
+  const best = q || !picking.name ? [] : substitutes(state, picking.name, used);
   // 変えるときは、同じ部位の種目を先に出す
   const groups = new Map(picking.muscle ? [[picking.muscle, []]] : []);
-  found.forEach((ex) => {
+  found.filter((ex) => !best.includes(ex)).forEach((ex) => {
     const m = primaryOf(ex) || '';
     if (!groups.has(m)) groups.set(m, []);
     groups.get(m).push(ex);
   });
   const rows = [...groups].filter(([, list]) => list.length).flatMap(([m, list]) => [
     el('li', { class: 'me-group' }, MUSCLES[m] || 'その他'),
-    ...list.map((ex) => row(ex.name, () => pickExercise(ex.name), TYPE_LABEL[ex.type] || (ex.custom ? '自分で追加' : ''))),
+    ...list.map(exRow),
   ]);
+  if (best.length) rows.unshift(el('li', { class: 'me-group' }, '代わりにおすすめ（右は今日の目標）'), ...best.map(exRow));
   if (q && !state.exercises.some((e) => norm(e.name) === norm(q))) {
     rows.push(row(`＋「${q}」を新しく追加`, () => {
       // 新しい種目は、鍛える部位を選んでから加える
@@ -695,6 +710,15 @@ function renderPicker() {
 
 $('#me-search').addEventListener('input', renderPicker);
 $('#me-delete').addEventListener('click', () => { const { name } = picking; closePicker(); deleteMenuItem(name); });
+// 器具が空くのを待つ：最後に回して、まだ終わっていない次の種目に進む
+$('#me-later').addEventListener('click', () => {
+  const { name } = picking;
+  closePicker();
+  const items = itemsNow();
+  moveMenuItem(items.findIndex((x) => x.exercise === name), items.length - 1);
+  const next = nextMenuExercise();
+  if ($('#exercise-select').value === name && next) setExercise(next);
+});
 $('#me-reset').addEventListener('click', () => { closePicker(); dropMenuEdit(dateInput.value || today()); save(); afterMenuEdit(); });
 $('#me-cancel').addEventListener('click', closePicker);
 $('#menu-edit').addEventListener('click', (e) => { if (e.target.id === 'menu-edit') closePicker(); });

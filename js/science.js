@@ -231,6 +231,34 @@ export function suggestExercises(state, muscle, n = 3) {
     .slice(0, n).map((e) => e.name);
 }
 
+// 器具が空いていないときなどの代わりの種目。主に鍛える部位が同じものから、
+// 鍛える部位の重なりが大きい・記録がある（今日の重さがわかる）・器具の種類が違う（空いている見込みがある）順に選ぶ
+export function substitutes(state, name, exclude = new Set(), n = 3) {
+  const from = exerciseMap(state).get(name);
+  const muscle = from && primaryMuscle(from);
+  if (!muscle) return [];
+  const equip = state.profile.equipment || 'gym';
+  const recorded = new Set(Object.values(state.workouts).flatMap(workSets).map((s) => s.exercise));
+  const keys = Object.keys(MUSCLES);
+  const score = (e) => {
+    const diff = keys.reduce((sum, m) => sum + Math.abs((e.muscles?.[m] || 0) - (from.muscles?.[m] || 0)), 0);
+    return -diff * 2 + (recorded.has(e.name) || state.baseline?.[e.name] ? 1.5 : 0) + (e.type && e.type !== from.type ? 0.5 : 0);
+  };
+  return state.exercises
+    .filter((e) => e.name !== name && !exclude.has(e.name) && primaryMuscle(e) === muscle && (e.custom || !e.equip || e.equip.includes(equip)))
+    .sort((a, b) => score(b) - score(a)).slice(0, n);
+}
+
+// 種目を入れ替えたときの回数。別の日のメニューにその種目があればその回数、
+// 多関節から単関節に変えたとき（ベンチ5〜8回 → サイドレイズなど）は目的の目安（null）、それ以外は元の種目の回数
+export function swapReps(state, from, to, reps) {
+  const other = customDays(state).flatMap((d) => d.items).find((it) => it.exercise === to);
+  if (other) return other.reps || null;
+  const map = exerciseMap(state);
+  const joints = (n) => Object.keys(map.get(n)?.muscles || {}).length;
+  return joints(from) > 1 && joints(to) <= 1 ? null : reps || null;
+}
+
 // 種目ごとの日別ベスト（推定1RM）
 export function exerciseHistory(workouts, name) {
   return Object.keys(workouts).sort().flatMap((d) => {

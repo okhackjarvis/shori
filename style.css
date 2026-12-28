@@ -1001,3 +1001,7 @@ body, .focus {
 .edit-toast.hidden { display: none; }
 .edit-toast span { flex: 1 1 100%; overflow-wrap: anywhere; }
 .edit-toast button { width: auto; min-height: 44px; padding: 4px 12px; background: none; border: 0; color: var(--accent-strong); font-size: 14px; font-weight: 700; }
+.me-actions { display: flex; gap: 8px; flex: none; }
+.me-actions button { flex: 1; margin-top: 8px; }
+.me-list .opt-meta { display: flex; align-items: center; gap: 8px; }
+.opt-goal { color: var(--text); font-size: 14px; }
