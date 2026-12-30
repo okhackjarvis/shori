@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes, restDays, daysSince, daysBetween,
 } from './science.js';
 import { PAIN_PARTS, howToUrl } from './pain.js';
 import { mergeWorkouts } from './merge.js';
@@ -575,7 +575,7 @@ function renderMenu() {
           el('span', { class: 'menu-check' }, complete ? icon('check') : String(m.items.indexOf(it) + 1)),
           el('span', { class: 'menu-text' },
             el('span', { class: 'menu-name' }, it.exercise, it.pinned ? el('span', { class: 'pin' }, '固定') : null),
-            el('span', { class: 'menu-sub' }, `${state.pain[it.exercise] ? `お休み中（${PAIN_PARTS[state.pain[it.exercise].part]}）・` : ''}${it.label}・${it.sets}セット × ${repsText(it.reps)}回・${done}/${it.sets}`)),
+            el('span', { class: 'menu-sub' }, `${state.pain[it.exercise] ? `${restText(it.exercise)}・` : ''}${it.label}・${it.sets}セット × ${repsText(it.reps)}回・${done}/${it.sets}`)),
         ),
         alts.length > 1 ? el('button', {
           type: 'button', class: 'menu-swap', 'aria-label': `${it.label}の種目を入れ替える`,
@@ -844,16 +844,22 @@ function renderPicker() {
 }
 
 // ---- 「痛い」：その種目を休みにして、負担が軽めの種目を出す ----
+const restText = (name) => {
+  const p = state.pain[name];
+  return p ? `お休み中（${PAIN_PARTS[p.part]}）${p.since ? `${Math.max(1, daysBetween(p.since, today()) + 1)}日目` : ''}` : '';
+};
 const howTo = (name) => el('a', { class: 'how-to', href: howToUrl(name), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${name}の動きを YouTube で見る` }, '動きを見る');
 let paining = null;
 function renderPain(name) {
   const p = state.pain[name];
   document.querySelectorAll('.pain-btn').forEach((b) => {
-    b.textContent = p ? `お休み中（${PAIN_PARTS[p.part]}）` : '痛い';
+    b.textContent = p ? restText(name) : '痛い';
     b.classList.toggle('on', !!p);
     b.classList.toggle('hidden', !name);
   });
   document.querySelectorAll('.how-link').forEach((a) => { a.href = howToUrl(name); a.classList.toggle('hidden', !name); });
+  const gap = name ? daysSince(state, name, dateInput.value || today()) : null;
+  document.querySelectorAll('.gap-days').forEach((x) => { x.textContent = gap ? `前回から${gap}日` : ''; });
   document.querySelectorAll('.pain-ask').forEach((box) => box.replaceChildren(...painAsk(name)));
 }
 function openPain() {
@@ -924,6 +930,20 @@ function painDone(name) {
   renderLog();
   showToast(`「${name}」を軽めの重さから再開します`);
 }
+// 休んで14日たったら、受診をすすめる（「まだ痛い」と答えたら、7日後にもう一度）
+function restNotice() {
+  const part = soreParts(state).find((p) => restDays(state, p) >= 14
+    && !Object.values(state.pain).some((x) => x.part === p && x.asked && daysBetween(x.asked, today()) < 7));
+  if (!part) return [];
+  const answer = (hurt) => {
+    Object.values(state.pain).forEach((x) => { if (x.part === part) x.asked = today(); });
+    save();
+    renderLog({ keepInputs: true });
+    showToast(hurt ? '早めに整形外科で診てもらいましょう。それまでは休ませてください' : '「お休み中」を押して、1種目ずつ軽めから再開しましょう');
+  };
+  return [el('p', {}, `${PAIN_PARTS[part]}を休んで${restDays(state, part)}日目です。まだ痛いなら、整形外科で診てもらいましょう。`), el('div', { class: 'row' },
+    el('button', { type: 'button', onclick: () => answer(false) }, 'もう痛くない'), el('button', { type: 'button', onclick: () => answer(true) }, 'まだ痛い'))];
+}
 // 試した種目が終わったら、痛みが出たかを聞く
 function painAsk(current) {
   const date = dateInput.value || today();
@@ -932,7 +952,7 @@ function painAsk(current) {
     const now = doneSets(date, n);
     return done || (now > 0 && (n !== current || now >= (plannedSetsFor(n) || 1)));
   });
-  if (!hit) return [];
+  if (!hit) return restNotice();
   const [name, { part }] = hit;
   const answer = (hurt) => {
     delete state.painTry[name];
@@ -2180,6 +2200,7 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
+    ...(plan?.lightDay && !adj ? [el('p', { class: 'fc-adj' }, '前回は軽めの日と見て、その前を基準にしています')] : []),
     ...(plan?.eased && !adj ? [el('p', { class: 'fc-adj' }, state.pain[name] || state.painTry[name] ? '軽めで試します。痛ければやめましょう' : '痛みがあるので、増やしません')] : []),
     ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: plan.eased ? '痛みがあるので、増やしません' : '直前のセットに合わせています' }[adj.dir])] : []),
   );
@@ -2206,7 +2227,7 @@ function renderFocus() {
     const cls = it.exercise === name ? 'now' : d >= it.sets ? 'done' : '';
     return swipeToDelete(el('li', { class: cls },
       el('button', { type: 'button', onclick: () => setExercise(it.exercise) },
-        el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise, state.pain[it.exercise] ? el('small', { class: 'rest-tag' }, `お休み中（${PAIN_PARTS[state.pain[it.exercise].part]}）`) : null),
+        el('span', {}, d >= it.sets ? '✓ ' : '', it.exercise, state.pain[it.exercise] ? el('small', { class: 'rest-tag' }, restText(it.exercise)) : null),
         el('span', { class: 'fc-count' }, `${d}/${it.sets}`)),
       dragHandle(it.exercise, k)), it.exercise);
   }));

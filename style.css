@@ -1087,3 +1087,8 @@ body.focus-open main { visibility: hidden; }
 .pain-ask:not(:empty) ~ .fc-main .fc-tools { display: none; } /* 記録ボタンを画面に残すため */
 .fc-main:has(#fc-drop:not(.hidden)) .fc-tools { display: none; }
 #look-go { margin-top: 14px; }
+.fc-tools { align-items: center; }
+.gap-days { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.pain-btn, .how-link { white-space: nowrap; }
+@media (max-width: 420px) { .fc-tools .pain-btn, .fc-tools .how-link { padding: 4px 10px; font-size: 13px; } }
+@media (max-width: 380px) { .fc-tools { gap: 6px; } .fc-tools .pain-btn, .fc-tools .how-link { padding: 4px 8px; } .gap-days { font-size: 12px; } }

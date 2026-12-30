@@ -228,6 +228,11 @@ export function weakPoints(state, endDate = today()) {
 // state.pain    { 種目: { part, since } } … 痛くて休んでいる種目
 // state.painTry { 種目: { part, since } } … 痛みが出ないか、軽い重さで試している種目
 // state.painOk  { 種目: [part] }          … 試して痛みが出なかった種目
+// その場所を休んで何日目か（押した日が1日目）
+export const restDays = (state, part, date = today()) => {
+  const from = Object.values(state.pain || {}).filter((p) => p.part === part && p.since).map((p) => p.since).sort()[0];
+  return from ? Math.max(1, daysBetween(from, date) + 1) : 0;
+};
 export const soreParts = (state) => [...new Set(Object.values(state.pain || {}).map((p) => p.part))];
 const loadOf = (state, part, name) => ((state.painOk?.[name] || []).includes(part) ? 0 : painLoad(part, name, exerciseMap(state).get(name)?.muscles));
 // 今の痛みに響くかもしれない種目か（この間は、重さも回数も増やさない）
@@ -329,14 +334,33 @@ export function exerciseHistory(workouts, name) {
   });
 }
 
+// 軽めの日（感覚をつかむ日など）を外した記録。実力が落ちたと受け取って、次の目標を下げないように
+//  - 軽めの日：ベストがふだんの8割に届かない、または半分より多いセットがふだんの6割以下の重さ
+//  - 2回続けて軽いとき、3週間以上空いたときは、それが今の重さと考えて外さない
+//  - 痛みがある種目、痛みのあとに戻している種目は外さない（急に重くしないため）
+export function normalDays(state, name, h) {
+  if (sore(state, name) || state.painOk?.[name]) return h;
+  const out = [];
+  let skipped = false;
+  for (const x of h) {
+    const prev = out.at(-1);
+    const light = prev && prev.max > 0 && daysBetween(prev.date, x.date) <= 21
+      && (x.e1rm < prev.e1rm * 0.8 || x.sets.filter((k) => k.weight <= prev.max * 0.6).length > x.sets.length / 2);
+    if (light && !skipped) { skipped = true; continue; }
+    skipped = false;
+    out.push(x);
+  }
+  return out;
+}
+
 // 伸び悩み：直近3週間のベストが、それより前のベストを超えていない
 export function stagnation(state, endDate = today()) {
   const cutoff = addDays(endDate, -20);
   const out = [];
   const names = new Set(Object.values(state.workouts).flat().map((s) => s.exercise));
   for (const name of names) {
-    const h = exerciseHistory(state.workouts, name);
     if (sore(state, name)) continue; // 痛みで抑えているのは、伸び悩みではない
+    const h = normalDays(state, name, exerciseHistory(state.workouts, name));
     const recent = h.filter((x) => x.date >= cutoff);
     const before = h.filter((x) => x.date < cutoff);
     if (recent.length < 2 || before.length < 2) continue;
@@ -684,8 +708,15 @@ export function buildMenu(state, date = today()) {
 // 記録がまだない種目は、最初の設定で入れた「最近の重さ×回数」（state.baseline）から始める
 // dayIndex：自分で決めたメニューの何日目か。同じ種目が別の日にもあるとき（胸の日と脚の日のベンチなど）は、
 // 同じ日の前回を使う（同じ日の記録がまだなければ、ほかの日の前回）
-export function setPlan(state, name, ...rest) {
-  return easePlan(state, name, basePlan(state, name, ...rest));
+export function setPlan(state, name, date = today(), ...rest) {
+  const plan = easePlan(state, name, basePlan(state, name, date, ...rest));
+  return plan && plan.lightDay ? { ...plan, reason: `${shortDate(plan.lightDay)}は軽めの日と見て、その前の${shortDate(plan.date)}を基準にしました。${plan.reason}` } : plan;
+}
+const shortDate = (iso) => iso.slice(5).split('-').map(Number).join('/');
+// 前にその種目をやってから何日たったか（記録がなければ null）
+export function daysSince(state, name, date = today()) {
+  const d = Object.keys(state.workouts).filter((x) => x < date && workSets(state.workouts[x]).some((k) => k.exercise === name)).sort().at(-1);
+  return d ? daysBetween(d, date) : null;
 }
 function basePlan(state, name, date = today(), plannedSets = null, plannedReps = null, dayIndex = null) {
   const t = targetsFor(state.profile);
@@ -698,6 +729,10 @@ function basePlan(state, name, date = today(), plannedSets = null, plannedReps =
     const same = h.filter((x) => customDayOf(state, days, x.date) === dayIndex);
     if (same.length) h = same;
   }
+  const latest = h.at(-1);
+  h = normalDays(state, name, h);
+  if (latest && daysBetween(h.at(-1).date, date) > 21) h = [latest]; // 空きすぎたら、軽くてもいちばん最近の記録から
+  const lightDay = latest && latest.date !== h.at(-1).date ? latest.date : null;
   const base = state.baseline?.[name];
   const last = h.at(-1) || (base ? { date: null, sets: [{ weight: base.weight, reps: base.reps }] } : null);
   if (!last) return null;
@@ -729,7 +764,7 @@ function basePlan(state, name, date = today(), plannedSets = null, plannedReps =
     const backW = rest.filter((x) => x.weight === bw).every((x) => x.reps >= hi) && step ? round1(bw + step) : bw;
     sets = [{ weight: topW, reps: lo }, ...Array.from({ length: Math.max(1, n - 1) }, () => ({ weight: backW, reps: hi }))];
     reason = `トップセット ${topW}kg×${lo}回、バックオフ ${backW}kg×${hi}回以上。届いたら次回それぞれ +${step}kg です。`;
-    return { date: last.date, last: lastSets, sets, reason, step };
+    return { date: last.date, last: lastSets, sets, reason, step, lightDay };
   }
   if (lo === hi) {
     // 回数を決めた練習（例：5回×3セットを余力2〜3で止める）：全セット余力3以上でできたら重さを上げる
@@ -737,7 +772,7 @@ function basePlan(state, name, date = today(), plannedSets = null, plannedReps =
     const w = easy && step ? round1(W + step) : W;
     sets = Array.from({ length: n }, () => ({ weight: w, reps: hi }));
     reason = easy ? `全セット余力3以上で${hi}回できたので +${step}kg。` : `${W}kg×${hi}回を余力2〜3で。全セット余力3以上になったら重さを上げます。`;
-    return { date: last.date, last: lastSets, sets, reason, step };
+    return { date: last.date, last: lastSets, sets, reason, step, lightDay };
   }
   if (allTop && step) {
     sets = Array.from({ length: n }, () => ({ weight: round1(W + step), reps: goal }));
@@ -752,7 +787,7 @@ function basePlan(state, name, date = today(), plannedSets = null, plannedReps =
       ? `前回 ${W}kg では目標に届かなかったので、目標に届いた ${w}kg で全セット${goal}回以上を目指しましょう。`
       : `同じ ${w}kg で、全セット${goal}回以上を目指しましょう（限界まで）。全セット届いたら重さを上げます。`;
   }
-  return { date: last.date, last: lastSets, sets, reason, step };
+  return { date: last.date, last: lastSets, sets, reason, step, lightDay };
 }
 
 // 重さの刻み：器具ごとのふつうの刻み（ダンベル 2kg、ケーブル 2.3kg、それ以外は 2.5kg。軽い種目は 1kg）
