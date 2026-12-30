@@ -712,11 +712,16 @@ export function buildMenu(state, date = today()) {
 // dayIndex：自分で決めたメニューの何日目か。同じ種目が別の日にもあるとき（胸の日と脚の日のベンチなど）は、
 // 同じ日の前回を使う（同じ日の記録がまだなければ、ほかの日の前回）
 export function setPlan(state, name, date = today(), ...rest) {
-  const plan = easePlan(state, name, (state.profile.novice ? novicePlan : basePlan)(state, name, date, ...rest));
+  const plan = easePlan(state, name, (state.profile.novice ? novicePlan : basePlan)(state, name, date, ...rest) || starterPlan(state, name, ...rest));
   return plan && plan.lightDay ? { ...plan, reason: `${shortDate(plan.lightDay)}は軽めの日と見て、その前の${shortDate(plan.date)}を基準にしました。${plan.reason}` } : plan;
 }
 const shortDate = (iso) => iso.slice(5).split('-').map(Number).join('/');
 // 前にその種目をやってから何日たったか（記録がなければ null）
+export const pickable = (state) => { // メニューに選べる種目（その場所でできるもの）
+  const equip = state.profile.equipment || 'gym';
+  const names = new Set(state.exercises.map((e) => e.name));
+  return [...state.exercises, ...LEGACY_EXERCISES.filter((e) => !names.has(e.name))].filter((e) => !e.equip || e.equip.includes(equip));
+};
 export function daysSince(state, name, date = today()) {
   const d = Object.keys(state.workouts).filter((x) => x < date && workSets(state.workouts[x]).some((k) => k.exercise === name)).sort().at(-1);
   return d ? daysBetween(d, date) : null;
@@ -744,6 +749,17 @@ function afterFeel(set, step) {
   }
   if (feel === 'ok' && W && reps >= 12) return { weight: round1(W + step), reps: NOVICE_REPS, dir: 'up', why: `12回できたので、${round1(W + step)}kg に上げます` };
   return { weight: W, reps: feel === 'ok' ? Math.min(W ? 12 : 30, reps + 1) : reps, dir: 'same', why: '同じ重さで続けます' };
+}
+// 記録も「最近の重さ」もない種目：空のままだと何をすればいいか分からないので、軽めの重さを入れておく
+function starterPlan(state, name, plannedSets = null, plannedReps = null) {
+  if (!name) return null;
+  const ex = exerciseMap(state).get(name);
+  const own = ex?.type === 'bodyweight' || (ex?.type !== 'barbell' && ex?.equip?.includes('bodyweight')) || /懸垂|チンニング|ディップス|腕立て|プランク|クランチ|腹筋|シットアップ|レッグレイズ/.test(name);
+  const light = own ? 0 : startWeight(state, ex);
+  const w = light < 20 ? light * 2 : light;
+  return { date: null, last: [], step: stepFor(name, w, ex), first: true,
+    sets: Array.from({ length: plannedSets || 3 }, () => ({ weight: w, reps: (plannedReps || targetsFor(state.profile).reps)[1] })),
+    reason: w ? 'はじめての種目です。軽めの重さを入れてあります。ふだんの重さがあれば合わせてください。' : 'はじめての種目です。おもりを使うときは、重さを合わせてください。' };
 }
 function novicePlan(state, name, date = today(), plannedSets = null) {
   const ex = exerciseMap(state).get(name);

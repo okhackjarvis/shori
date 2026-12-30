@@ -2,7 +2,7 @@ import {
   MUSCLES, EQUIPMENT, DEFAULT_EXERCISES, GOALS, EXPERIENCE, REFS,
   today, addDays, round1, targetsFor, adjustPlan, weakPoints, suggestExercises, exerciseHistory,
   stagnation, intensityCheck, weightAdvice, proteinTarget, cycleDay, setPlan, restFor, workSets,
-  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes, restDays, daysSince, daysBetween,
+  e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes, restDays, daysSince, daysBetween, pickable,
 } from './science.js';
 import { PAIN_PARTS, howToUrl } from './pain.js';
 import { mergeWorkouts } from './merge.js';
@@ -248,52 +248,53 @@ function renderGoalBadge() {
 }
 
 // ---------- 初回設定 ----------
+// 1画面に1問だけ。押したらすぐ次へ進む。体重などは聞かない（「体」「設定」でいつでも入れられる）
+const OB_NEXT = { first: ['goal', 'equipment', 'days'], some: ['goal', 'equipment', 'days'], own: ['years', 'goal', 'equipment', 'days'] };
+const OB_Q = {
+  class: ['どれに近いですか？', [['first', '筋トレははじめて', '種目も重さも、1つずつ案内します'], ['some', '少しやっている', 'メニューはおまかせで始めます'], ['own', '自分のメニューがある', 'やっている種目を押して選びます']]],
+  years: ['トレーニング歴は？', [['intermediate', '3年未満'], ['advanced', '3年以上']]],
+  goal: ['いちばんの目的は？', Object.entries(GOALS).map(([k, g]) => [k, g.label])],
+  equipment: ['どこでやりますか？', Object.entries(EQUIPMENT)],
+  days: ['週に何日できそうですか？', [['2', '週2日'], ['3', '週3日'], ['4', '週4日'], ['5', '週5日以上']]],
+};
+let obAns = {};
+let obAt = 0;
 function setupOnboarding() {
-  $('#ob-goal').replaceChildren(...Object.entries(GOALS).map(([k, g], i) =>
-    el('label', { class: 'choice' },
-      el('input', { type: 'radio', name: 'ob-goal', value: k, checked: i === 0 }),
-      el('span', {}, g.label)),
-  ));
-  $('#ob-equipment').replaceChildren(...options(EQUIPMENT, 'gym'));
-  obStep(null);
+  obAns = {}; obAt = 0;
+  renderOnboarding();
   $('#onboarding').classList.remove('hidden');
 }
-// 最初の1問で3つに分ける：はじめて（重さ決めまで案内）／少しやっている（おまかせメニュー）／自分のメニューがある
-let obClass = null;
-function obStep(c) {
-  obClass = c;
-  $('#ob-class').classList.toggle('hidden', !!c);
-  $('#ob-detail').classList.toggle('hidden', !c);
-  $('#ob-years').classList.toggle('hidden', c !== 'own');
-  $('#ob-first-note').classList.toggle('hidden', c !== 'first');
-  if (c) $('#ob-days').value = c === 'first' ? '2' : '3';
-  $('#onboarding .sheet').scrollTop = 0;
+function renderOnboarding() {
+  const steps = ['class', ...(OB_NEXT[obAns.class] || [])];
+  const key = steps[obAt];
+  const [title, list] = OB_Q[key];
+  $('#ob-title').classList.toggle('hidden', obAt > 0);
+  $('#ob-step').textContent = obAt ? `${obAt} / ${steps.length - 1}` : '';
+  $('#ob-q').textContent = title;
+  $('#ob-list').replaceChildren(...list.map(([value, label, sub]) => el('button', {
+    type: 'button', 'data-v': value, class: obAns[key] === value ? 'on' : '',
+    onclick: () => { obAns[key] = value; obAt += 1; obAt < 1 + OB_NEXT[obAns.class].length ? renderOnboarding() : finishOnboarding(); $('#ob-q').focus(); },
+  }, label, sub ? el('small', {}, sub) : null)));
+  $('#ob-note').textContent = key === 'class' ? 'あとから設定で変えられます。' : key === 'days' && obAns.class === 'first' ? '持病や痛みがある方、妊娠中の方は、始める前に医師に相談してください。' : '';
+  $('#ob-back').classList.toggle('hidden', !obAt);
 }
-document.querySelectorAll('#ob-class button').forEach((b) => b.addEventListener('click', () => obStep(b.dataset.class)));
-$('#ob-back').addEventListener('click', () => obStep(null));
+$('#ob-back').addEventListener('click', () => { obAt = Math.max(0, obAt - 1); renderOnboarding(); });
 
-$('#onboarding-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  if (!obClass) return;
+function finishOnboarding() {
   const p = state.profile;
-  p.goal = document.querySelector('input[name="ob-goal"]:checked')?.value || 'hypertrophy';
-  p.experience = obClass === 'first' ? 'beginner' : obClass === 'some' ? 'intermediate' : document.querySelector('input[name="ob-years"]:checked')?.value || 'intermediate';
-  setNovice(obClass === 'first');
-  p.equipment = $('#ob-equipment').value;
-  p.days = Number($('#ob-days').value) || 3;
-  p.sex = $('#ob-sex').value;
-  const w = parseFloat($('#ob-weight').value);
-  const h = parseFloat($('#ob-height').value);
-  if (w > 0) { p.weight = w; state.bodyweights[today()] = w; }
-  if (h > 0) p.height = h;
+  p.goal = obAns.goal;
+  p.experience = obAns.class === 'first' ? 'beginner' : obAns.class === 'some' ? 'intermediate' : obAns.years;
+  setNovice(obAns.class === 'first');
+  p.equipment = obAns.equipment;
+  p.days = Number(obAns.days);
   p.onboarded = true;
   save();
   $('#onboarding').classList.add('hidden');
-  // 自分のメニューがある人は、続けて今のメニューを入れてもらう
-  if (obClass === 'own') openMenuOnboarding();
-  else refreshAll();
-  if (p.novice) setFocusMode(true); // やることが1つずつ大きく出る画面から始める
-});
+  setFocusMode(true);
+  refreshAll();
+  // 自分のメニューがある人は、続けてやっている種目を選んでもらう
+  if (obAns.class === 'own') openMenuPick();
+}
 
 // はじめての人向けの案内（全身メニュー・軽い重さから・「軽い／ちょうどいい／重い」）
 const trainedDays = () => Object.values(state.workouts).filter((x) => workSets(x).length).length;
@@ -305,32 +306,51 @@ function setNovice(on) {
   if (on && state.menu.split !== 'custom') state.menu.split = 'full';
   if (!on && state.menu.split === 'full') state.menu.split = 'auto';
 }
-function openMenuOnboarding() {
-  if (!state.menu.custom?.length) state.menu.custom = [{ name: '1日目', items: [{ exercise: '', sets: 3 }] }];
-  dayEditor = '#ob-menu-days';
-  renderCustomDays();
+// 自分のメニュー：文字を打たずに、種目を押して選ぶ（日ごと）
+let pickDays = [[]];
+let pickAt = 0;
+function openMenuPick() {
+  pickDays = [[]]; pickAt = 0;
+  renderMenuPick();
   $('#onboarding-menu').classList.remove('hidden');
 }
-
-function closeMenuOnboarding() {
-  dayEditor = '#mn-days';
+function renderMenuPick() {
+  const now = pickDays[pickAt];
+  $('#obm-title').textContent = `${pickAt + 1}日目の種目を押す`;
+  $('#obm-tabs').classList.toggle('hidden', pickDays.length < 2);
+  $('#obm-tabs').replaceChildren(...pickDays.map((d, i) => el('button', { type: 'button', class: i === pickAt ? 'on' : '', 'aria-pressed': String(i === pickAt), onclick: () => { pickAt = i; renderMenuPick(); } }, `${i + 1}日目（${d.length}）`)));
+  const groups = new Map(Object.keys(MUSCLES).map((m) => [m, []]));
+  pickable(state).forEach((e) => groups.get(primaryOf(e))?.push(e));
+  $('#obm-list').replaceChildren(...[...groups].filter(([, l]) => l.length).map(([m, l]) => el('section', {}, el('h3', {}, MUSCLES[m]), el('div', { class: 'chips' },
+    ...l.map((e) => {
+      const n = now.indexOf(e.name);
+      return el('button', { type: 'button', class: n >= 0 ? 'on' : '', 'aria-pressed': String(n >= 0), onclick: () => { n >= 0 ? now.splice(n, 1) : now.push(e.name); renderMenuPick(); } }, n >= 0 ? `${n + 1} ` : '', e.name);
+    })))));
+  $('#ob-menu-save').disabled = !pickDays.some((d) => d.length);
+  $('#ob-add-day').disabled = !now.length || pickDays.length >= 7;
+  $('#ob-add-day').textContent = `＋ ${pickDays.length + 1}日目を選ぶ`;
+}
+$('#ob-add-day').addEventListener('click', () => { pickDays.push([]); pickAt = pickDays.length - 1; renderMenuPick(); $('#onboarding-menu .sheet').scrollTop = 0; });
+$('#ob-menu-save').addEventListener('click', () => {
+  const byName = new Map(pickable(state).map((e) => [e.name, e]));
+  pickDays.flat().forEach((n) => { if (!state.exercises.some((e) => e.name === n)) state.exercises.push({ ...byName.get(n), custom: true }); });
+  // 日の名前は、多い部位から付ける（胸・背中 など）
+  const title = (names, i) => {
+    const c = {};
+    names.forEach((n) => { const m = primaryOf(byName.get(n)); c[m] = (c[m] || 0) + 1; });
+    const top = Object.entries(c).sort((a, b) => b[1] - a[1]).map(([m]) => MUSCLES[m]);
+    return top.length > 4 ? '全身' : top.slice(0, 2).join('・') || `${i + 1}日目`;
+  };
+  state.menu.custom = pickDays.filter((d) => d.length).map((d, i) => ({ name: title(d, i), items: d.map((exercise) => ({ exercise, sets: 3 })) }));
+  state.menu.split = 'custom';
+  closeMenuPick();
+});
+$('#ob-menu-skip').addEventListener('click', () => { state.menu.split = 'auto'; closeMenuPick(); });
+function closeMenuPick() {
   $('#onboarding-menu').classList.add('hidden');
   save();
   refreshAll();
 }
-
-$('#ob-add-day').addEventListener('click', () => editDays((d) => d.push({ name: `${d.length + 1}日目`, items: [{ exercise: '', sets: 3 }] }), { structural: true }));
-$('#ob-menu-save').addEventListener('click', () => {
-  // 1つでも種目が入っていれば「自分で決める」メニューにする
-  state.menu.split = 'custom';
-  if (!customDays(state).length) state.menu.split = 'auto';
-  closeMenuOnboarding();
-});
-$('#ob-menu-skip').addEventListener('click', () => {
-  state.menu.custom = [];
-  state.menu.split = 'auto';
-  closeMenuOnboarding();
-});
 
 // ---------- 記録 ----------
 const dateInput = $('#log-date');
@@ -1236,7 +1256,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
   // 今日のセットの結果で、残りのセットを見直す
   const todaySets = workSets(state.workouts[date]).filter((x) => x.exercise === name);
   const adj = adjustPlan(state, plan, todaySets, plannedRepsFor(name));
-  if (adj) plan.sets = adj.sets;
+  if (adj) plan.sets = adj.sets; else useToday(plan, todaySets);
   const doneShown = todaySets.filter((x) => x.side !== '右');
 
   // 左右別の種目
@@ -1246,7 +1266,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
   if (plan) {
     const ci = Math.min(done, plan.sets.length - 1);
     const cur = plan.sets[ci];
-    gradeRef = { prev: plan.last?.[ci] || null, goal: cur };
+    gradeRef = { prev: plan.last?.[ci] || null, goal: plan.first ? null : cur };
     if (!keepInputs || done < plan.sets.length) {
       // 右を終えて左をやるところ：右でやった重さと回数をそのまま入れる
       const lastSet = todaySets.at(-1);
@@ -2014,7 +2034,6 @@ function stopTimer() {
 
 // ---------- トレーニング中の画面 ----------
 // 今の種目・今のセットだけを大きく出す。入力と記録は、ふだんの記録フォームをそのまま使う
-const FOCUS_KEY = 'will-focus';
 let lastLogged = null; // 直前に記録したセット（押しまちがえたときに取り消すため）
 
 // 記録のボタン。大きく出ている回数（前回の回数など）のまま押せば記録、
@@ -2177,15 +2196,19 @@ function undoLast() {
   $('#weight').value = set.weight;
   renderFocus();
 }
+// はじめての種目は、予定のセットを終えたあとも、最初の目安ではなく今日使った重さを出す
+function useToday(plan, sets) {
+  const x = sets.at(-1);
+  if (plan?.first && x && sets.filter((k) => k.side !== '右').length >= plan.sets.length) plan.sets = plan.sets.map(() => ({ weight: x.weight, reps: x.reps }));
+}
 const focusOpen = () => !$('#focus').classList.contains('hidden');
-let focusOn = false; // 記録タブで「記録モード」を選んでいるか
+let focusOn = true; // 記録タブで大きいボタンの画面を出しているか（「くわしく」を押したあいだだけ false）
 let focusScroll = 0;
 
-// 記録タブの2つの見せ方（記録モード／くわしく）。上の切り替えはどちらでも同じ場所に出す。
-// ほかのタブを見て戻ってきても、選んでいたほうのまま
+// 記録タブは大きいボタンの画面が基本。右上の「くわしく」で日付や細かい入力の画面を開き、同じ場所の「記録に戻る」で戻る。
+// 開き直したときは、いつも大きいボタンの画面から
 function setFocusMode(on) {
   focusOn = on;
-  try { on ? localStorage.setItem(FOCUS_KEY, '1') : localStorage.removeItem(FOCUS_KEY); } catch { /* 無視 */ }
   syncFocus();
 }
 function syncFocus() {
@@ -2197,14 +2220,17 @@ function syncFocus() {
   document.body.classList.toggle('focus-open', show);
   document.querySelectorAll('#log-view button').forEach((b) => {
     const on = (b.dataset.view === 'focus') === focusOn;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('hidden', on);
   });
   if (show === focusOpen()) return;
   box.classList.toggle('hidden', !show);
   if (show) { renderFocus(); renderFocusTimer(); box.scrollTop = focusScroll; }
 }
-document.querySelectorAll('#log-view button').forEach((b) => b.addEventListener('click', () => setFocusMode(b.dataset.view === 'focus')));
+document.querySelectorAll('#log-view button').forEach((b) => b.addEventListener('click', () => {
+  setFocusMode(b.dataset.view === 'focus');
+  // 前の日の記録を見たあとは、今日に戻す（前の日に記録してしまわないように）
+  if (focusOn && dateInput.value !== today()) { dateInput.value = today(); pickExerciseForDay(); renderLog(); }
+}));
 // 上の帯の高さ（ノッチや画面の幅で変わる）を CSS に渡す
 new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`)).observe($('.topbar'));
 
@@ -2219,7 +2245,7 @@ function renderFocus() {
   const done = doneSets(date, name);
   // ふだんの画面と同じく、今日のセットの結果で残りのセットを見直す
   const adj = adjustPlan(state, plan, workSets(state.workouts[date]).filter((x) => x.exercise === name), plannedRepsFor(name));
-  if (adj) plan.sets = adj.sets;
+  if (adj) plan.sets = adj.sets; else useToday(plan, workSets(state.workouts[date]).filter((x) => x.exercise === name));
   const total = plan?.sets.length || planned || 0;
 
   renderPain(name);
@@ -2250,7 +2276,7 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
-    ...(state.profile.novice && plan && !adj && !plan.eased ? [el('p', { class: 'fc-adj' }, plan.reason)] : []),
+    ...((state.profile.novice || plan?.first) && plan && !adj && !plan.eased ? [el('p', { class: 'fc-adj' }, plan.reason)] : []),
     ...(plan?.lightDay && !adj ? [el('p', { class: 'fc-adj' }, '前回は軽めの日と見て、その前を基準にしています')] : []),
     ...(plan?.eased && !adj ? [el('p', { class: 'fc-adj' }, state.pain[name] || state.painTry[name] ? '軽めで試します。痛ければやめましょう' : '痛みがあるので、増やしません')] : []),
     ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, adj.short || { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: plan.eased ? '痛みがあるので、増やしません' : '直前のセットに合わせています' }[adj.dir])] : []),
@@ -2895,7 +2921,6 @@ function parseReps(text) {
 function moveUp(list, i) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; }
 
 // 編集欄を出す場所（設定画面、または最初の設定）
-let dayEditor = '#mn-days';
 
 const hasHistory = (name) => Object.values(state.workouts).some((d) => d.some((x) => x.exercise === name && !x.warmup && !x.drop));
 
@@ -2954,7 +2979,7 @@ function renderCustomDays() {
     );
   };
 
-  $(dayEditor).replaceChildren(...days.map((day, di) => el('div', { class: 'mn-day' },
+  $('#mn-days').replaceChildren(...days.map((day, di) => el('div', { class: 'mn-day' },
     el('div', { class: 'mn-day-head' },
       el('input', {
         type: 'text', value: day.name, 'aria-label': `${di + 1}日目の名前`, placeholder: '例：胸',
@@ -3551,11 +3576,7 @@ refreshAll();
 syncSide(); renderSuggestion({ keepInputs: true });
 const mergeData = mergeFromLink();
 offerBackup().catch(() => {}).then(initAuth).catch(() => {}).finally(() => { if (mergeData) applyMerge(mergeData); });
-{
-  let on = false;
-  try { on = localStorage.getItem(FOCUS_KEY) === '1'; } catch { /* 無視 */ }
-  setFocusMode(on);
-}
+syncFocus();
 restoreTimer();
 // 写真の画面で選んだ「気になる部位」を受け取り、おすすめを出す
 {

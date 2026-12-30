@@ -1002,8 +1002,8 @@ body, .focus {
 .fc-main.locked { pointer-events: none; }
 
 /* 記録タブの切り替え（記録モード／くわしく）。上の帯と下のタブは、どちらの画面でも出したままにする */
-.log-view { display: none; margin: 0; width: 220px; grid-template-columns: 1fr 1fr; }
-.log-view button { min-height: 44px; padding: 0 4px; white-space: nowrap; }
+.log-view { display: none; margin: 0 0 0 auto; }
+.log-view button { width: auto; min-height: 44px; padding: 0 14px; white-space: nowrap; font-size: 14px; }
 body[data-tab="log"] .log-view { display: grid; }
 body.focus-open main { visibility: hidden; }
 .focus {
@@ -1094,12 +1094,20 @@ body.focus-open main { visibility: hidden; }
 @media (max-width: 380px) { .fc-tools { gap: 6px; } .fc-tools .pain-btn, .fc-tools .how-link { padding: 4px 8px; } .gap-days { font-size: 12px; } }
 
 /* 初回のクラス分けと、はじめての人向けの案内 */
-#ob-class { display: grid; gap: 10px; }
-#ob-class p { margin: 0; }
-#ob-class button { min-height: 72px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 10px 16px; font-size: 18px; font-weight: 800; text-align: left; }
-#ob-class small { font-size: 13px; font-weight: 500; color: var(--muted); }
-.ob-more { margin: 14px 0; }
-.ob-more summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-size: 14px; }
+.ob-list { display: grid; gap: 10px; }
+.ob-list button { min-height: 64px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 10px 16px; font-size: 18px; font-weight: 800; text-align: left; }
+.ob-list button.on { border-color: var(--accent); }
+.ob-list small { font-size: 13px; font-weight: 500; color: var(--muted); }
+#ob-q { margin: 0 0 14px; font-size: 20px; outline: none; }
+#ob-step:empty, #ob-note:empty { display: none; }
+#obm-list h3 { margin: 14px 0 8px; font-size: 14px; color: var(--muted); }
+#obm-list button, .obm-tabs button { width: auto; min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 15px; }
+#obm-list button.on, .obm-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.obm-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.obm-tabs.hidden { display: none; }
+.obm-foot { position: sticky; bottom: calc(-1 * var(--sheet-pad, 20px)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; padding: 12px 0; background: var(--card); }
+.obm-foot .ghost { grid-column: 1 / -1; min-height: 40px; }
+.obm-foot button { width: 100%; margin: 0; }
 .pain-ask .feel button { flex-direction: column; gap: 0; min-height: 60px; padding: 6px 4px; font-weight: 800; }
 .pain-ask .feel small { font-size: 11px; font-weight: 500; color: var(--muted); }
 .pain-ask.feeling ~ .fc-main .fc-info { display: none; }
