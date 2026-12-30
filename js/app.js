@@ -254,16 +254,31 @@ function setupOnboarding() {
       el('input', { type: 'radio', name: 'ob-goal', value: k, checked: i === 0 }),
       el('span', {}, g.label)),
   ));
-  $('#ob-experience').replaceChildren(...options(EXPERIENCE, 'beginner'));
   $('#ob-equipment').replaceChildren(...options(EQUIPMENT, 'gym'));
+  obStep(null);
   $('#onboarding').classList.remove('hidden');
 }
+// 最初の1問で3つに分ける：はじめて（重さ決めまで案内）／少しやっている（おまかせメニュー）／自分のメニューがある
+let obClass = null;
+function obStep(c) {
+  obClass = c;
+  $('#ob-class').classList.toggle('hidden', !!c);
+  $('#ob-detail').classList.toggle('hidden', !c);
+  $('#ob-years').classList.toggle('hidden', c !== 'own');
+  $('#ob-first-note').classList.toggle('hidden', c !== 'first');
+  if (c) $('#ob-days').value = c === 'first' ? '2' : '3';
+  $('#onboarding .sheet').scrollTop = 0;
+}
+document.querySelectorAll('#ob-class button').forEach((b) => b.addEventListener('click', () => obStep(b.dataset.class)));
+$('#ob-back').addEventListener('click', () => obStep(null));
 
 $('#onboarding-form').addEventListener('submit', (e) => {
   e.preventDefault();
+  if (!obClass) return;
   const p = state.profile;
   p.goal = document.querySelector('input[name="ob-goal"]:checked')?.value || 'hypertrophy';
-  p.experience = $('#ob-experience').value;
+  p.experience = obClass === 'first' ? 'beginner' : obClass === 'some' ? 'intermediate' : document.querySelector('input[name="ob-years"]:checked')?.value || 'intermediate';
+  setNovice(obClass === 'first');
   p.equipment = $('#ob-equipment').value;
   p.days = Number($('#ob-days').value) || 3;
   p.sex = $('#ob-sex').value;
@@ -274,11 +289,22 @@ $('#onboarding-form').addEventListener('submit', (e) => {
   p.onboarded = true;
   save();
   $('#onboarding').classList.add('hidden');
-  // 中級者・上級者は、続けて今のメニューを入れてもらう
-  if (p.experience !== 'beginner') openMenuOnboarding();
+  // 自分のメニューがある人は、続けて今のメニューを入れてもらう
+  if (obClass === 'own') openMenuOnboarding();
   else refreshAll();
+  if (p.novice) setFocusMode(true); // やることが1つずつ大きく出る画面から始める
 });
 
+// はじめての人向けの案内（全身メニュー・軽い重さから・「軽い／ちょうどいい／重い」）
+const trainedDays = () => Object.values(state.workouts).filter((x) => workSets(x).length).length;
+function setNovice(on) {
+  const p = state.profile;
+  if (!!p.novice === on) return;
+  p.novice = on;
+  if (on) p.noviceUntil = trainedDays() + 12;
+  if (on && state.menu.split !== 'custom') state.menu.split = 'full';
+  if (!on && state.menu.split === 'full') state.menu.split = 'auto';
+}
 function openMenuOnboarding() {
   if (!state.menu.custom?.length) state.menu.custom = [{ name: '1日目', items: [{ exercise: '', sets: 3 }] }];
   dayEditor = '#ob-menu-days';
@@ -860,7 +886,10 @@ function renderPain(name) {
   document.querySelectorAll('.how-link').forEach((a) => { a.href = howToUrl(name); a.classList.toggle('hidden', !name); });
   const gap = name ? daysSince(state, name, dateInput.value || today()) : null;
   document.querySelectorAll('.gap-days').forEach((x) => { x.textContent = gap ? `前回から${gap}日` : ''; });
-  document.querySelectorAll('.pain-ask').forEach((box) => box.replaceChildren(...painAsk(name)));
+  document.querySelectorAll('.pain-ask').forEach((box) => {
+    box.replaceChildren(...painAsk(name));
+    box.classList.toggle('feeling', !!box.querySelector('.feel'));
+  });
 }
 function openPain() {
   hideToast();
@@ -944,6 +973,27 @@ function restNotice() {
   return [el('p', {}, `${PAIN_PARTS[part]}を休んで${restDays(state, part)}日目です。まだ痛いなら、整形外科で診てもらいましょう。`), el('div', { class: 'row' },
     el('button', { type: 'button', onclick: () => answer(false) }, 'もう痛くない'), el('button', { type: 'button', onclick: () => answer(true) }, 'まだ痛い'))];
 }
+// はじめての人：セットのたびに重さの感じを1回押してもらい、次の重さを決める
+const FEELS = { light: ['軽い', 'あと5回以上'], ok: ['ちょうどいい', 'あと2〜3回'], heavy: ['重い', 'もう無理'] };
+const FEEL_RIR = { light: 5, ok: 2, heavy: 0 };
+function noviceAsk() {
+  const p = state.profile;
+  if (!p.novice) return [];
+  const date = dateInput.value || today();
+  const set = workSets(state.workouts[date]).at(-1);
+  if (set && !set.feel && set.side !== '右') {
+    return [el('p', {}, `「${set.exercise}」の重さはどうでしたか？`), el('div', { class: 'row feel' }, ...Object.entries(FEELS).map(([k, [label, sub]]) =>
+      el('button', { type: 'button', onclick: () => {
+        untracked(() => { set.feel = k; set.rir = FEEL_RIR[k]; });
+        save();
+        renderLog();
+      } }, label, el('small', {}, sub))))];
+  }
+  if (trainedDays() < (p.noviceUntil || 12)) return [];
+  return [el('p', {}, `${trainedDays()}日分の記録がたまりました。前回の記録から目標を出す、ふつうの案内に切り替えますか？`), el('div', { class: 'row' },
+    el('button', { type: 'button', onclick: () => { setNovice(false); save(); refreshAll(); showToast('切り替えました。設定でいつでも戻せます'); } }, '切り替える'),
+    el('button', { type: 'button', onclick: () => { p.noviceUntil = trainedDays() + 6; save(); renderLog({ keepInputs: true }); } }, 'まだこのまま'))];
+}
 // 試した種目が終わったら、痛みが出たかを聞く
 function painAsk(current) {
   const date = dateInput.value || today();
@@ -952,7 +1002,7 @@ function painAsk(current) {
     const now = doneSets(date, n);
     return done || (now > 0 && (n !== current || now >= (plannedSetsFor(n) || 1)));
   });
-  if (!hit) return restNotice();
+  if (!hit) { const rest = restNotice(); return rest.length ? rest : noviceAsk(); }
   const [name, { part }] = hit;
   const answer = (hurt) => {
     delete state.painTry[name];
@@ -1213,7 +1263,7 @@ function renderSuggestion({ keepInputs = false } = {}) {
         el('li', { class: i < done ? 'done' : i === done ? 'now' : '' },
           el('span', { class: 'ps-no' }, `${i + 1}`),
           el('span', { class: 'ps-main' }, i < done && doneShown[i] ? `${weightText(doneShown[i].weight)} × ${doneShown[i].reps}回` : `${weightText(p.weight)} × ${p.reps}回`)))),
-      el('div', { class: 'prev' }, plan.date ? `前回 ${plan.date.slice(5).replace('-', '/')}：${lastTxt}` : `最初に入れた最近の記録：${lastTxt}`),
+      el('div', { class: 'prev' }, plan.first ? '' : plan.date ? `前回 ${plan.date.slice(5).replace('-', '/')}：${lastTxt}` : `最初に入れた最近の記録：${lastTxt}`),
       adj ? el('p', { class: 'adjust' }, icon('sparkles'), adj.note) : el('p', { class: 'hint' }, plan.reason),
     );
     box.classList.remove('hidden');
@@ -2200,10 +2250,16 @@ function renderFocus() {
       el('span', { class: 'fc-prev-label' }, '前回'),
       ...prevAll.map((x, k) => el('span', { class: `fc-prev-set${k === i ? ' now' : ''}${k < done ? ' done' : ''}` },
         `${x.weight === 0 ? '' : `${x.weight}×`}${x.reps}`)))] : []),
+    ...(state.profile.novice && plan && !adj && !plan.eased ? [el('p', { class: 'fc-adj' }, plan.reason)] : []),
     ...(plan?.lightDay && !adj ? [el('p', { class: 'fc-adj' }, '前回は軽めの日と見て、その前を基準にしています')] : []),
     ...(plan?.eased && !adj ? [el('p', { class: 'fc-adj' }, state.pain[name] || state.painTry[name] ? '軽めで試します。痛ければやめましょう' : '痛みがあるので、増やしません')] : []),
-    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: plan.eased ? '痛みがあるので、増やしません' : '直前のセットに合わせています' }[adj.dir])] : []),
+    ...(adj && done < plan.sets.length ? [el('p', { class: 'fc-adj' }, adj.short || { up: '増えたので、目標も合わせました', down: '落ちてきたので、目標を上げていません', same: plan.eased ? '痛みがあるので、増やしません' : '直前のセットに合わせています' }[adj.dir])] : []),
   );
+
+  // はじめての人には、フォームのポイントもこの画面に出す
+  const tips = state.profile.novice ? tipsFor(name) : null;
+  $('#fc-tips').classList.toggle('hidden', !tips);
+  $('#fc-tips ul').replaceChildren(...(tips || []).map((t) => el('li', {}, t)));
 
   // アップ（ふだんの画面に出ているときだけ）
   const warm = !$('#warmup').classList.contains('hidden');
@@ -2753,6 +2809,7 @@ function renderSettings() {
   const p = state.profile;
   $('#pf-goal').replaceChildren(...options(Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, g.label])), p.goal));
   $('#pf-experience').replaceChildren(...options(EXPERIENCE, p.experience));
+  $('#pf-novice').checked = !!p.novice;
   $('#pf-equipment').replaceChildren(...options(EQUIPMENT, p.equipment));
   $('#pf-days').value = p.days || '';
   $('#pf-height').value = p.height || '';
@@ -2932,6 +2989,7 @@ $('#profile-form').addEventListener('submit', (e) => {
   const p = state.profile;
   p.goal = $('#pf-goal').value;
   p.experience = $('#pf-experience').value;
+  setNovice($('#pf-novice').checked);
   p.equipment = $('#pf-equipment').value;
   p.days = parseInt($('#pf-days').value, 10) || null;
   p.height = parseFloat($('#pf-height').value) || null;

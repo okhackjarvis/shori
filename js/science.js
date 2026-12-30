@@ -264,6 +264,7 @@ export function painSubstitutes(state, name, part, exclude = new Set(), n = 2) {
 function easePlan(state, name, plan) {
   if (!plan || !sore(state, name)) return plan;
   const last = plan.last || [];
+  if (!last.length) return { ...plan, eased: true };
   const W = Math.max(...last.map((x) => x.weight));
   const light = !!(state.painTry?.[name] || state.pain?.[name]);
   const step = plan.step || 1;
@@ -682,6 +683,8 @@ export function buildMenu(state, date = today()) {
   let keys = slots.filter((k) => !avoid.has(SLOTS[k].muscle));
 
   const size = state.menu?.size || (p.experience === 'beginner' ? 5 : 6);
+  // はじめての人：その場所でできない枠は飛ばし、足りなければほかの日の枠で5種目まで埋める
+  if (p.novice) keys = [...new Set([...keys, ...split.days.flatMap(([, ks]) => ks).filter((k) => !avoid.has(SLOTS[k].muscle))])].filter((k) => chooseForSlot(state, k));
   keys = keys.slice(0, size);
   // 足りていない主要な部位が、分け方のどの日にも入っていないときだけ、1つ足す
   // （押す日・引く日のように別の日に回る部位は、その日に任せる）
@@ -709,7 +712,7 @@ export function buildMenu(state, date = today()) {
 // dayIndex：自分で決めたメニューの何日目か。同じ種目が別の日にもあるとき（胸の日と脚の日のベンチなど）は、
 // 同じ日の前回を使う（同じ日の記録がまだなければ、ほかの日の前回）
 export function setPlan(state, name, date = today(), ...rest) {
-  const plan = easePlan(state, name, basePlan(state, name, date, ...rest));
+  const plan = easePlan(state, name, (state.profile.novice ? novicePlan : basePlan)(state, name, date, ...rest));
   return plan && plan.lightDay ? { ...plan, reason: `${shortDate(plan.lightDay)}は軽めの日と見て、その前の${shortDate(plan.date)}を基準にしました。${plan.reason}` } : plan;
 }
 const shortDate = (iso) => iso.slice(5).split('-').map(Number).join('/');
@@ -718,6 +721,53 @@ export function daysSince(state, name, date = today()) {
   const d = Object.keys(state.workouts).filter((x) => x < date && workSets(state.workouts[x]).some((k) => k.exercise === name)).sort().at(-1);
   return d ? daysBetween(d, date) : null;
 }
+// ---- はじめての人（profile.novice）：軽い重さから始め、「軽い・ちょうどいい・重い」の答えだけで次を決める ----
+const NOVICE_REPS = 10;
+// 最初の重さ：フォームを覚えるための、いちばん軽いくらいの重さ
+function startWeight(state, ex) {
+  const equip = state.profile.equipment || 'gym';
+  if (equip === 'bodyweight' || ex?.type === 'bodyweight') return 0;
+  if (ex?.type === 'dumbbell') return 2;
+  if (ex?.type === 'barbell') return equip === 'gym' ? 20 : ex.name === 'スクワット' ? 0 : 2;
+  return 5;
+}
+// マシンは 1kg 刻みがないことが多いので、2.5kg 刻みにする
+const noviceStep = (name, w, ex) => (ex?.type === 'dumbbell' ? stepFor(name, w, ex) || 1 : 2.5);
+function afterFeel(set, step) {
+  const { weight: W, reps, feel } = set;
+  const jump = W ? Math.max(step, round1(Math.round((W * 0.2) / step) * step)) : 0;
+  if (feel === 'light') {
+    return W ? { weight: round1(W + jump), reps: NOVICE_REPS, dir: 'up', why: `軽かったので、${round1(W + jump)}kg に上げます` } : { weight: 0, reps: reps + 2, dir: 'up', why: '軽かったので、2回増やします' };
+  }
+  if (feel === 'heavy') {
+    return W > jump ? { weight: round1(W - jump), reps: NOVICE_REPS, dir: 'down', why: `重かったので、${round1(W - jump)}kg に下げます` } : { weight: W, reps: Math.max(5, reps - 2), dir: 'down', why: '重かったので、回数を減らします' };
+  }
+  if (feel === 'ok' && W && reps >= 12) return { weight: round1(W + step), reps: NOVICE_REPS, dir: 'up', why: `12回できたので、${round1(W + step)}kg に上げます` };
+  return { weight: W, reps: feel === 'ok' ? Math.min(W ? 12 : 30, reps + 1) : reps, dir: 'same', why: '同じ重さで続けます' };
+}
+function novicePlan(state, name, date = today(), plannedSets = null) {
+  const ex = exerciseMap(state).get(name);
+  const last = exerciseHistory(state.workouts, name).filter((x) => x.date < date).at(-1);
+  const n = plannedSets || 2;
+  const fill = (weight, reps) => Array.from({ length: n }, () => ({ weight, reps }));
+  if (!last) {
+    const w = startWeight(state, ex);
+    return { date: null, last: [], sets: fill(w, NOVICE_REPS), step: noviceStep(name, w, ex), first: true,
+      reason: w ? 'はじめての種目です。いちばん軽い重さで10回、動きを覚えましょう。重さが違えば、数字を合わせてください。' : 'はじめての種目です。まず10回、動きを覚えましょう。' };
+  }
+  const lastSets = last.sets.filter((x) => x.side !== '左');
+  const end = last.sets.at(-1);
+  const step = noviceStep(name, end.weight, ex);
+  const next = afterFeel(end, step);
+  return { date: last.date, last: lastSets, sets: fill(next.weight, next.reps), step, reason: `前回：${next.why}。` };
+}
+function noviceAdjust(state, plan, todaySets) {
+  const done = todaySets.filter((x) => x.side !== '右').length;
+  if (!plan || !done || todaySets.at(-1).side === '右' || done >= plan.sets.length) return null;
+  const next = afterFeel(todaySets.at(-1), plan.step || 1);
+  return { sets: plan.sets.map((x, i) => (i < done ? x : { weight: next.weight, reps: next.reps })), dir: next.dir, note: `${next.why}。`, short: next.why };
+}
+
 function basePlan(state, name, date = today(), plannedSets = null, plannedReps = null, dayIndex = null) {
   const t = targetsFor(state.profile);
   const [lo, hi] = plannedReps || t.reps;
@@ -807,7 +857,7 @@ export function stepFor(name, W, ex = null) {
 //  - 重さは直前から1段階ずつ下げた重さ。近く（±7%）に使ったことのある重さがあれば、そちらを使う（必ずその器具にある重さなので）
 const NO_DROP = /ベンチプレス|スクワット|デッドリフト|チンニング|懸垂|ディップス|ショルダープレス|ミリタリー|オーバーヘッドプレス|ベントオーバー|バーベルロウ|ブルガリアン|ランジ|ライイング|スカルクラッシャー/;
 export function dropFor(state, name, weight) {
-  if (sore(state, name)) return null; // 痛みがあるときは追い込まない
+  if (sore(state, name) || state.profile.novice) return null; // 痛みがあるとき・はじめての人は追い込まない
   if (!(weight >= 5) || (NO_DROP.test(name) && !/マシン|スミス/.test(name))) return null;
   const step = stepFor(name, weight, state.exercises.find((e) => e.name === name)) || 1;
   const aim = weight * 0.8;
@@ -829,10 +879,10 @@ export function dropFor(state, name, weight) {
 // dir：増えた 'up' / 落ちた 'down' / 同じ 'same'。1セット目は前回の同じセット、2セット目からは今日のひとつ前と比べる
 // todaySets：今日の本番セット（古い順）。左右別は、軽いほう・少ないほうで考える
 export function adjustPlan(state, plan, todaySets, repRange = null) {
-  const adj = baseAdjust(state, plan, todaySets, repRange);
+  const adj = state.profile.novice ? noviceAdjust(state, plan, todaySets) : baseAdjust(state, plan, todaySets, repRange);
   if (!adj || !plan.eased) return adj;
   const now = todaySets.at(-1);
-  return { ...adj, dir: 'same', note: '痛みがあるので、増やしません。痛ければここでやめましょう。',
+  return { ...adj, dir: 'same', short: null, note: '痛みがあるので、増やしません。痛ければここでやめましょう。',
     sets: adj.sets.map((x, i) => ({ ...x, weight: Math.min(x.weight, now.weight), reps: Math.min(x.reps, now.reps, plan.sets[i]?.reps ?? now.reps) })) };
 }
 function baseAdjust(state, plan, todaySets, repRange = null) {

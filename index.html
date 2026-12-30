@@ -276,6 +276,7 @@
         <label>トレーニング歴
           <select id="pf-experience"></select>
         </label>
+        <label class="check"><input type="checkbox" id="pf-novice"> はじめての人向けの案内（軽い・ちょうどいい・重いで重さを決める）</label>
         <label>トレーニングできる場所
           <select id="pf-equipment"></select>
         </label>
@@ -464,14 +465,25 @@
     <form id="onboarding-form" class="card sheet">
       <div class="ob-brand"><i data-logo class="logo-mark big"></i></div>
       <h2 id="ob-title">WILL へようこそ</h2>
-      <p class="hint">あなたの目的を教えてください。研究に基づいた目安を、あなたに合わせて出します。あとから設定で変えられます。</p>
+      <div id="ob-class">
+        <p>どれに近いですか？</p>
+        <button type="button" data-class="first">筋トレははじめて<small>種目も重さも、1つずつ案内します</small></button>
+        <button type="button" data-class="some">少しやっている<small>メニューはおまかせで始めます</small></button>
+        <button type="button" data-class="own">自分のメニューがある<small>今のメニューと重さを入れて始めます</small></button>
+        <p class="hint">あとから設定で変えられます。</p>
+      </div>
+      <div id="ob-detail" class="hidden">
       <fieldset>
         <legend>目的</legend>
         <div id="ob-goal" class="choices"></div>
       </fieldset>
-      <label>トレーニング歴
-        <select id="ob-experience"></select>
-      </label>
+      <fieldset id="ob-years" class="hidden">
+        <legend>トレーニング歴</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="ob-years" value="intermediate" checked><span>3年未満</span></label>
+          <label class="choice"><input type="radio" name="ob-years" value="advanced"><span>3年以上</span></label>
+        </div>
+      </fieldset>
       <label>トレーニングできる場所
         <select id="ob-equipment"></select>
       </label>
@@ -483,22 +495,28 @@
           <option value="5">週5日以上</option>
         </select>
       </label>
-      <div class="row">
-        <label>体重 (kg)
-          <input type="number" id="ob-weight" min="20" max="300" step="0.1" inputmode="decimal">
+      <details class="ob-more">
+        <summary>体重・身長・性別（入れなくても始められます）</summary>
+        <div class="row">
+          <label>体重 (kg)
+            <input type="number" id="ob-weight" min="20" max="300" step="0.1" inputmode="decimal">
+          </label>
+          <label>身長 (cm)
+            <input type="number" id="ob-height" min="100" max="250" step="0.1" inputmode="decimal">
+          </label>
+        </div>
+        <label>性別
+          <select id="ob-sex">
+            <option value="">回答しない</option>
+            <option value="female">女性</option>
+            <option value="male">男性</option>
+          </select>
         </label>
-        <label>身長 (cm)
-          <input type="number" id="ob-height" min="100" max="250" step="0.1" inputmode="decimal">
-        </label>
-      </div>
-      <label>性別（任意）
-        <select id="ob-sex">
-          <option value="">回答しない</option>
-          <option value="female">女性</option>
-          <option value="male">男性</option>
-        </select>
-      </label>
+      </details>
+      <p id="ob-first-note" class="hint hidden">持病や痛みがある方、妊娠中の方は、始める前に医師に相談してください。</p>
       <button type="submit" class="primary">はじめる</button>
+      <button type="button" id="ob-back" class="ghost">選び直す</button>
+      </div>
     </form>
   </div>
 
@@ -560,6 +578,7 @@
       <button type="button" id="fc-type" class="fc-undo">回数を数字で打つ</button>
       <button type="button" id="fc-undo" class="fc-undo hidden"></button>
     </div>
+    <div id="fc-tips" class="fc-tips hidden"><p class="hint">気をつけること</p><ul></ul></div>
     <p id="fc-day" class="fc-day"></p>
     <ul id="fc-list" class="fc-list" aria-label="今日の種目"></ul>
     <div id="fc-missing"></div>

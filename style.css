@@ -1092,3 +1092,20 @@ body.focus-open main { visibility: hidden; }
 .pain-btn, .how-link { white-space: nowrap; }
 @media (max-width: 420px) { .fc-tools .pain-btn, .fc-tools .how-link { padding: 4px 10px; font-size: 13px; } }
 @media (max-width: 380px) { .fc-tools { gap: 6px; } .fc-tools .pain-btn, .fc-tools .how-link { padding: 4px 8px; } .gap-days { font-size: 12px; } }
+
+/* 初回のクラス分けと、はじめての人向けの案内 */
+#ob-class { display: grid; gap: 10px; }
+#ob-class p { margin: 0; }
+#ob-class button { min-height: 72px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 10px 16px; font-size: 18px; font-weight: 800; text-align: left; }
+#ob-class small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.ob-more { margin: 14px 0; }
+.ob-more summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-size: 14px; }
+.pain-ask .feel button { flex-direction: column; gap: 0; min-height: 60px; padding: 6px 4px; font-weight: 800; }
+.pain-ask .feel small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.pain-ask.feeling ~ .fc-main .fc-info { display: none; }
+.fc-tips { max-width: 520px; width: 100%; margin: 12px auto 0; }
+.fc-tips p { margin: 0 0 4px; }
+.fc-tips ul { margin: 0; padding-left: 1.2em; font-size: 14px; line-height: 1.7; }
+.pain-ask .feel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: stretch; }
+.pain-ask .feel button { height: 100%; min-width: 0; font-size: 15px; white-space: nowrap; }
+@media (max-width: 380px) { .pain-ask .feel button { font-size: 14px; } }
