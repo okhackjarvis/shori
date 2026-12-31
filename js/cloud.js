@@ -175,3 +175,16 @@ export async function clearAlarm(userId) {
   const { error } = await c.from('rest_alarms').delete().eq('user_id', userId);
   if (error) throw error;
 }
+
+// ---------- 「ここ直してほしい」（supabase/suggestions.sql） ----------
+export async function sendSuggestion(body) {
+  const c = await getClient();
+  const { error } = await c.from('suggestions').insert({ body });
+  if (error) throw error;
+}
+export async function mySuggestions() {
+  const c = await getClient();
+  const { data, error } = await c.from('suggestions').select('id, body, status, created_at').order('created_at', { ascending: false }).limit(20);
+  if (error) throw error;
+  return data;
+}

@@ -125,6 +125,10 @@
           <summary>気をつけること</summary>
           <ul id="tips-list"></ul>
         </details>
+        <details id="gear" class="tips hidden">
+          <summary>この種目に合う道具 <span id="gear-ad" class="badge hidden">広告</span></summary>
+          <ul id="gear-list"></ul>
+        </details>
         <label class="ex-note">この種目のメモ
           <input type="text" id="ex-note" placeholder="例：シートの高さ 4、グリップは広め" autocomplete="off">
         </label>
@@ -223,9 +227,9 @@
       <div class="card">
         <h2>体重</h2>
         <form id="bodyweight-form" class="row">
-          <input type="date" id="bw-date" aria-label="日付">
           <input type="number" id="bw-value" inputmode="decimal" step="0.1" min="20" max="300" placeholder="kg" required aria-label="体重 (kg)">
-          <button type="submit">記録</button>
+          <button type="submit" class="primary">記録</button>
+          <input type="date" id="bw-date" aria-label="日付">
         </form>
         <div id="bw-summary"></div>
         <div id="bw-graph"></div>
@@ -268,6 +272,7 @@
 
     <!-- 設定 -->
     <section id="tab-settings" class="tab">
+      <button type="button" id="sg-open" class="sg-open">ここ直してほしい、を送る<small>採用されたら、有料プランが始まったときに1か月無料</small></button>
       <form id="profile-form" class="card">
         <h2>あなたについて</h2>
         <label>目的
@@ -566,6 +571,23 @@
         <button type="button" id="pain-close" class="icon-btn" aria-label="閉じる"><i data-icon="x" class="icon"></i></button>
       </div>
       <div id="pain-body"></div>
+    </div>
+  </div>
+  <!-- 直してほしいところを送る -->
+  <div id="suggest" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="sg-title">
+    <div class="sheet">
+      <div class="me-head">
+        <h2 id="sg-title" tabindex="-1">ここ直してほしい</h2>
+        <button type="button" id="sg-close" class="icon-btn" aria-label="閉じる"><i data-icon="x" class="icon"></i></button>
+      </div>
+      <form id="sg-form">
+        <textarea id="sg-text" rows="4" maxlength="500" required aria-label="直してほしいところ" placeholder="例：休憩の時間を種目ごとに変えたい"></textarea>
+        <p class="hint">採用されたら、有料プランが始まったときに1か月無料になります。名前や連絡先は書かないでください。</p>
+        <button type="submit" id="sg-send" class="primary">送る</button>
+      </form>
+      <p id="sg-login" class="hint hidden">送るには、下のほうの「アカウント」でログインしてください。返事と無料の1か月を、あなたに届けるためです。</p>
+      <p id="sg-msg" role="status"></p>
+      <div id="sg-list"></div>
     </div>
   </div>
   <div id="edit-toast" class="edit-toast hidden" role="status" aria-live="polite"></div>

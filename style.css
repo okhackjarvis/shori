@@ -1117,3 +1117,24 @@ body.focus-open main { visibility: hidden; }
 .pain-ask .feel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: stretch; }
 .pain-ask .feel button { height: 100%; min-width: 0; font-size: 15px; white-space: nowrap; }
 @media (max-width: 380px) { .pain-ask .feel button { font-size: 14px; } }
+
+/* 体重の入力・道具・直してほしいところ・続きを見る */
+#bodyweight-form { flex-wrap: wrap; }
+#bw-value { flex: 1 1 60%; min-width: 0; }
+#bw-date { flex: 0 1 180px; min-height: 40px; font-size: 14px; }
+.more { margin-top: 10px; }
+.more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--muted); }
+.tips #gear-list { padding: 0; list-style: none; gap: 10px; }
+#gear-list li { display: flex; align-items: center; gap: 8px; }
+#gear-list li > div { flex: 1; min-width: 0; }
+#gear-list small { display: block; font-size: 12px; color: var(--muted); }
+#gear-list a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13px; font-weight: 700; }
+.sg-open { width: 100%; min-height: 60px; margin-bottom: 14px; flex-direction: column; gap: 2px; font-weight: 800; }
+.sg-open small { font-size: 12px; font-weight: 500; color: var(--muted); }
+#suggest { z-index: 16; }
+#sg-text { width: 100%; }
+#sg-send { width: 100%; min-height: 48px; }
+#sg-msg:empty { display: none; }
+#sg-list h3 { font-size: 14px; color: var(--muted); }
+.sg-item { overflow-wrap: anywhere; }
+.sg-item small { display: block; }

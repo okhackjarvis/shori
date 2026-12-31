@@ -5,6 +5,7 @@ import {
   e1rm, LEGACY_EXERCISES, SPLITS, MENU_STYLES, buildMenu, customDays, substitutes, swapReps, otherDays, stepFor, sameExercise, renameExercise, dropFor, missingItems, soreParts, soreMuscle, painSubstitutes, restDays, daysSince, daysBetween, pickable,
 } from './science.js';
 import { PAIN_PARTS, howToUrl } from './pain.js';
+import { gearFor, gearLinks, hasAds } from './gear.js';
 import { mergeWorkouts } from './merge.js';
 import { backupDay, clearBackups, listBackups, lostSets } from './backup.js';
 import { icon, hydrateIcons, LOGO_SRC } from './icons.js';
@@ -1036,6 +1037,44 @@ function painAsk(current) {
     el('button', { type: 'button', onclick: () => answer(false) }, '出なかった'), el('button', { type: 'button', onclick: () => answer(true) }, '出た'))];
 }
 document.querySelectorAll('.pain-btn').forEach((b) => b.addEventListener('click', openPain));
+// ---- 「ここ直してほしい」を送る ----
+const SG_LABEL = { new: '送信済み', adopted: '採用されました', declined: '今回は見送り' };
+async function openSuggest() {
+  $('#sg-msg').textContent = '';
+  $('#suggest').classList.remove('hidden');
+  $('#sg-title').focus();
+  $('#sg-form').classList.toggle('hidden', !user);
+  $('#sg-login').classList.toggle('hidden', !!user);
+  $('#sg-list').replaceChildren();
+  if (user) await renderSuggestions();
+}
+async function renderSuggestions() {
+  try {
+    const list = await cloud.mySuggestions();
+    $('#sg-list').replaceChildren(...(list.length ? [el('h3', {}, 'これまでに送ったもの')] : []), ...list.map((x) => el('p', { class: 'sg-item' }, el('span', { class: `badge ${x.status}` }, SG_LABEL[x.status] || ''), ` ${x.body}`,
+      x.status === 'adopted' ? el('small', { class: 'hint' }, '有料プランが始まったら、1か月無料になります') : null)));
+  } catch { /* 電波がないときは一覧を出さない */ }
+}
+const closeSuggest = () => $('#suggest').classList.add('hidden');
+$('#sg-open').addEventListener('click', openSuggest);
+$('#sg-close').addEventListener('click', closeSuggest);
+$('#suggest').addEventListener('click', (e) => { if (e.target.id === 'suggest') closeSuggest(); });
+$('#suggest').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSuggest(); });
+$('#sg-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = $('#sg-text').value.trim();
+  if (!body) return;
+  $('#sg-send').disabled = true;
+  try {
+    await cloud.sendSuggestion(body);
+    $('#sg-text').value = '';
+    $('#sg-msg').textContent = '送りました。ありがとうございます。';
+    await renderSuggestions();
+  } catch (err) {
+    $('#sg-msg').textContent = /too many/.test(err?.message || '') ? '1日に送れるのは5件までです。明日また送ってください。' : '送れませんでした。電波のよいところで、もう一度押してください。';
+  }
+  $('#sg-send').disabled = false;
+});
 $('#pain-close').addEventListener('click', closePain);
 $('#pain').addEventListener('click', (e) => { if (e.target.id === 'pain') closePain(); });
 $('#pain').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePain(); });
@@ -1311,6 +1350,12 @@ function renderSuggestion({ keepInputs = false } = {}) {
 
   // 気をつけること・種目のメモ
   const tips = tipsFor(name);
+  // 種目に合う道具（痛みで休んでいる種目には出さない）
+  const gear = state.pain[name] ? [] : gearFor(name);
+  $('#gear').classList.toggle('hidden', !gear.length);
+  $('#gear-ad').classList.toggle('hidden', !hasAds);
+  $('#gear-list').replaceChildren(...gear.map((g) => el('li', {}, el('div', {}, el('strong', {}, g.label), el('small', {}, g.why)),
+    ...gearLinks(g.label).map((l) => el('a', { href: l.url, target: '_blank', rel: l.ad ? 'sponsored noopener' : 'noopener noreferrer', referrerpolicy: l.ad ? 'origin' : null, 'aria-label': `${g.label}を${l.shop}で見る` }, l.shop)))));
   $('#tips').classList.toggle('hidden', !tips);
   if (tips) {
     $('#tips-list').replaceChildren(...tips.map((t) => el('li', {}, t)));
@@ -1555,7 +1600,7 @@ function renderLog({ keepInputs = false } = {}) {
   const sets = state.workouts[date] || [];
   const container = $('#day-log');
   if (!sets.length) {
-    container.replaceChildren(el('div', { class: 'card' }, illustration('barbell', 'この日の記録はまだありません', '種目を選んで「セットを追加」を押しましょう')));
+    container.replaceChildren(el('div', { class: 'card' }, illustration('barbell', 'この日の記録はまだありません', '種目を選んで「記録して休憩スタート」を押しましょう')));
   } else {
     container.replaceChildren(...[...groupByExercise(sets)].map(([name, list]) =>
       el('div', { class: 'card exercise-block', 'data-name': name },
@@ -2489,7 +2534,8 @@ renderers.analysis = function renderAnalysis() {
   cards.push(el('div', { class: 'card' },
     el('h2', {}, '改善ポイント'),
     !hasData ? illustration('chart', '直近7日の記録がありません', '記録すると、ここに改善ポイントが出ます')
-      : items.length ? el('ul', { class: 'advice' }, ...items)
+      : items.length ? el('div', {}, el('ul', { class: 'advice' }, ...items.slice(0, 2)),
+        items.length > 2 ? el('details', { class: 'more' }, el('summary', {}, `ほか ${items.length - 2} 件を見る`), el('ul', { class: 'advice' }, ...items.slice(2))) : null)
         : el('ul', { class: 'advice' }, el('li', { class: 'good' }, el('strong', {}, '気になるところはありません'), el('p', { class: 'hint' }, '主な部位はすべて目安の範囲です。'))),
     evidence('volume', 'frequency', 'progression', 'autoreg'),
   ));
@@ -2599,14 +2645,14 @@ function renderGraph() {
   const diff = round1(best.value - first.value);
   // 最大重量のときは、その重さで何回できたかも出す
   const md = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
-  const bestReps = metric === 'max' ? Math.max(...history[bestIdx].sets.filter((s) => s.weight === best.value).map((s) => s.reps)) : null;
+  const bestReps = metric === 'max' ? Math.max(...history[bestIdx].sets.filter((s) => s.weight === history[bestIdx].max).map((s) => s.reps)) : null;
   container.replaceChildren(
     el('div', { class: 't-label hint' }, `${METRIC_LABEL[metric]}のベスト（${md(best.date)}）`),
     el('div', { class: 'graph-head' },
       el('p', { class: 'big' }, `${best.value}`, el('small', {}, ' kg'), bestReps ? el('small', {}, ` × ${bestReps}回`) : null),
       points.length > 1 ? el('span', { class: `delta${diff < 0 ? ' neg' : ''}` }, `最初から ${diff >= 0 ? '+' : ''}${diff}kg`) : null,
     ),
-    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${md(last.date)}）：${last.value}kg`) : null,
+    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${md(last.date)}）：${last.value}kg`) : '',
     lineChart(points, 'kg'),
   );
 }
@@ -2625,7 +2671,7 @@ function renderBodyweightGraph(history, container) {
       el('p', { class: 'big' }, el('small', {}, '自重 × '), `${best.value}`, el('small', {}, '回')),
       points.length > 1 ? el('span', { class: `delta${diff < 0 ? ' neg' : ''}` }, `最初から ${diff >= 0 ? '+' : ''}${diff}回`) : null,
     ),
-    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${shortDate(last.date)}）：自重 × ${last.value}回`) : null,
+    bestIdx !== points.length - 1 ? el('p', { class: 'hint graph-latest' }, `最新（${shortDate(last.date)}）：自重 × ${last.value}回`) : '',
     lineChart(points, '回'),
   );
 }
@@ -2770,6 +2816,7 @@ function renderBody() {
     tile('たんぱく質', pt0 ? [String(pt0.grams[0]), el('small', {}, 'g〜')] : '—', '1日の目安'),
   );
   const bwDates = Object.keys(state.bodyweights).sort();
+  $('#bw-value').placeholder = bwDates.length ? `前回 ${state.bodyweights[bwDates.at(-1)]} kg` : '体重 (kg)';
   $('#bw-summary').replaceChildren(
     el('div', { class: `notice ${adv.level}` }, ...adv.messages.map((m) => el('p', {}, m))),
     evidence('weightRate', ...(state.profile.sex === 'female' ? ['sex'] : [])),
@@ -2782,7 +2829,7 @@ function renderBody() {
   $('#protein-card').replaceChildren(
     el('h2', {}, 'たんぱく質の目安'),
     pt ? el('p', { class: 'big' }, `1日 ${pt.grams[0]}〜${pt.grams[1]} g`) : el('p', { class: 'empty' }, '体重を記録すると計算します'),
-    pt ? el('p', { class: 'hint' }, `体重 ${pt.weight}kg × ${pt.perKg[0]}〜${pt.perKg[1]}g。目安：鶏むね肉100g ≈ 23g、卵1個 ≈ 6g、納豆1パック ≈ 7g、プロテイン1杯 ≈ 20g`) : null,
+    pt ? el('p', { class: 'hint' }, `体重 ${pt.weight}kg × ${pt.perKg[0]}〜${pt.perKg[1]}g。目安：鶏むね肉100g ≈ 23g、卵1個 ≈ 6g、納豆1パック ≈ 7g、プロテイン1杯 ≈ 20g`) : '',
     el('p', { class: 'hint' }, '腎臓の病気がある方は、たんぱく質の量を医師に相談してください。'),
     evidence('protein'),
   );
