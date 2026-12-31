@@ -6,7 +6,7 @@
   <!-- 読み込めるものを、このサイト・Supabase・Google Fonts だけに制限する（不正なスクリプトの実行を防ぐ） -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#111113">
+  <meta name="theme-color" content="#0A0A0B">
   <meta name="description" content="研究に基づいて、目的に合わせたトレーニングの目安と弱点を教えてくれる筋トレ記録アプリ">
   <title>WILL | 科学で鍛える筋トレ記録</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -22,7 +22,7 @@
 </head>
 <body>
   <header class="topbar">
-    <h1 class="brand"><span class="wordmark">WILL</span></h1>
+    <h1 class="brand"><i data-logo class="logo-mark"></i><span class="sr-only">WILL</span></h1>
     <span id="page-title" class="page-title">記録</span>
     <div id="log-view" class="log-view">
       <button type="button" data-view="focus" class="hidden">‹ 記録に戻る</button>
@@ -417,7 +417,7 @@
   <!-- ログイン -->
   <div id="login" class="overlay login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
     <div id="login-start" class="card sheet login-sheet">
-      <div class="ob-brand"><span class="wordmark big">WILL</span></div>
+      <div class="ob-brand"><i data-logo class="logo-mark big"></i></div>
       <h2 id="login-title">はじめましょう</h2>
       <p class="hint">名前やメールアドレスの登録はいりません。記録はクラウドに保存され、スマホと PC で同じ記録を使えます。</p>
       <p id="login-msg" class="login-msg" role="alert"></p>
@@ -468,8 +468,8 @@
   <!-- 初回設定 -->
   <div id="onboarding" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ob-title">
     <div class="card sheet">
-      <div class="ob-brand"><span class="wordmark big">WILL</span></div>
-      <h2 id="ob-title">ようこそ</h2>
+      <div class="ob-brand"><i data-logo class="logo-mark big"></i></div>
+      <h2 id="ob-title">WILL へようこそ</h2>
       <p id="ob-step" class="hint"></p>
       <h3 id="ob-q" tabindex="-1"></h3>
       <div id="ob-list" class="ob-list"></div>
@@ -595,7 +595,7 @@
   <div id="celebrate" class="celebrate hidden" role="status" aria-live="polite"></div>
 
   <nav class="tabbar" aria-label="メニュー">
-    <div class="side-brand" aria-hidden="true"><span class="wordmark">WILL</span><span class="brand-text">筋トレ記録</span></div>
+    <div class="side-brand" aria-hidden="true"><i data-logo class="logo-mark"></i><span class="brand-text">筋トレ記録</span></div>
     <button data-tab="log" class="on"><i data-icon="dumbbell" class="icon"></i><span>記録</span></button>
     <button data-tab="analysis"><i data-icon="chart-column" class="icon"></i><span>パーソナル</span></button>
     <button data-tab="progress"><i data-icon="trending-up" class="icon"></i><span>進捗</span></button>
