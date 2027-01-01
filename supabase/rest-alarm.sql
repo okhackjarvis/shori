@@ -12,6 +12,7 @@ create table if not exists public.rest_alarms (
     and subscription ->> 'endpoint' ~ '^https://(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)/')
 );
 revoke all on table public.rest_alarms from anon, public;
+revoke truncate, references, trigger on table public.rest_alarms from authenticated;
 grant select, insert, update, delete on table public.rest_alarms to authenticated, service_role;
 alter table public.rest_alarms enable row level security;
 drop policy if exists "own alarm" on public.rest_alarms;

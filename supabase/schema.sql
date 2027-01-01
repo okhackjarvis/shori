@@ -14,6 +14,8 @@ alter table public.user_data add constraint user_data_size check (pg_column_size
 -- ログインしていない人（anon）には、表を一切触らせない
 revoke all on table public.user_data from anon;
 revoke all on table public.user_data from public;
+-- 表を空にする権限など、アプリが使わないものは外す
+revoke truncate, references, trigger on table public.user_data from authenticated;
 grant select, insert, update, delete on table public.user_data to authenticated;
 
 -- 行レベルセキュリティ：ログインしている本人の行だけ読み書きできる
